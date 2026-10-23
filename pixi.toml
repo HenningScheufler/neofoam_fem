@@ -1,0 +1,77 @@
+[workspace]
+authors = ["Henning Scheufler <henning.scheufler@web.de>"]
+channels = ["conda-forge"]
+name = "neofoam_mechanics"
+platforms = ["linux-64"]
+version = "0.1.0"
+
+[activation.env]
+# The NeoFOAM checkout built by install-neofoam: a local clone of the multiphysics (feat/fsi)
+# branch with feat/plugin-entry-points merged (pixi run clone-neofoam), never the worktrees.
+NEOFOAM_SRC = "$PIXI_PROJECT_ROOT/ext/NeoFOAM"
+# System OpenFOAM (Int32, system OpenMPI 4) that NeoFOAM and pybFoam link against.
+FOAM_BASHRC = "$HOME/OpenFOAM/OpenFOAM-v2406/etc/bashrc"
+
+[dependencies]
+python = "3.12.*"
+pip = "*"
+setuptools = ">=64"
+# FEniCSx, at the version the multiphysics stack's built-in FEniCSx solvers use (fenicsx/pixi.toml)
+fenics-dolfinx = "0.10.*"
+# OpenMPI 5 keeps the libmpi.so.40 SONAME and C ABI of the system OpenMPI 4 that OpenFOAM's
+# libPstream links, so OpenFOAM (via NeoFOAM/pybFoam) and dolfinx share one MPI library in one
+# process. conda-forge's openfoam package cannot be used: it needs int64 scotch, dolfinx int32.
+openmpi = ">=5.0.8"
+gmsh = "*"
+python-gmsh = "*"
+# run deps of neofoam (built with --no-deps); upper bounds are gemseo 6.3 caps
+numpy = "<=2.3.3"
+scipy = "<=1.15.2"
+matplotlib-base = "<=3.10.6"
+pydantic = ">=2.7,<=2.11.9"
+networkx = ">=3.0,<=3.5"
+packaging = "<=25"
+pyyaml = ">=6"
+typer = "*"
+foamlib = "*"
+pyvis = ">=0.3.2"
+h5py = "<=3.14.0"
+pytest = "*"
+# build deps of neofoam/pybFoam (built with the system compiler that built OpenFOAM)
+cmake = ">=3.22,<4"
+ninja = "*"
+scikit-build-core = ">=0.11"
+libxml2-devel = "*"
+
+[pypi-dependencies]
+# NeoFOAM's nanobind; from PyPI because conda-forge's dolfinx pins another nanobind ABI
+# (each extension keeps its own nanobind state, so both coexist in one process)
+nanobind = ">=3.0.1,<3.1"
+# GEMSEO 7 breaks the Discipline API used here (as neofoam_mdao)
+gemseo = ">=6.3,<7"
+
+[tasks]
+# Installing the package is what registers its entry points with neofoam.
+install-plugin = 'pip install -e . --no-build-isolation --no-deps'
+test = { cmd = "pytest -v", depends-on = ["install-plugin"] }
+# Runs with OpenFOAM sourced: the tests that need NeoFOAM (marker neofoam) skip without it.
+test-neofoam = { cmd = '''bash -c 'source "$FOAM_BASHRC" || true; pytest -v -m neofoam' ''', depends-on = ["install-plugin"] }
+# A local clone of NeoFOAM's multiphysics branch (feat/fsi) in ext/NeoFOAM; the NeoFOAM
+# repository and its worktrees are only read.
+clone-neofoam = '''test -d "$NEOFOAM_SRC" || git clone --no-hardlinks --branch feat/fsi \
+  "$PIXI_PROJECT_ROOT/../NeoFOAM" "$NEOFOAM_SRC"'''
+
+# Builds pybFoam and neofoam out of source into build/neofoam, CUDA off, against the system
+# OpenFOAM v2406 (sourced here) with the system compiler that built it (as the stack's
+# fenicsx/pixi.toml does). Re-run after C++ changes in $NEOFOAM_SRC.
+[tasks.install-neofoam]
+args = [{ arg = "cc", default = "/usr/bin/cc" }, { arg = "cxx", default = "/usr/bin/c++" }]
+cmd = '''bash -c 'set -e; source "$FOAM_BASHRC" || true; \
+  export CC={{ cc }} CXX={{ cxx }} CMAKE_GENERATOR=Ninja; \
+  pip install --no-build-isolation --no-deps "pybFoam>=0.5.3,<0.6"; \
+  pip install --no-build-isolation --no-deps "$NEOFOAM_SRC" -v \
+    --config-settings=build-dir="$PIXI_PROJECT_ROOT/build/neofoam" \
+    --config-settings=cmake.define.CPM_USE_LOCAL_PACKAGES=OFF \
+    --config-settings=cmake.define.Kokkos_ENABLE_CUDA=OFF \
+    --config-settings=cmake.define.NEOFOAM_WITH_MPI=ON' '''
+depends-on = ["clone-neofoam"]

@@ -1,0 +1,348 @@
+"""Inputs and outputs as pydantic models: one declaration of name, default, validity limits,
+unit and description (the same pattern as ``neofoam_mdao.io``).
+
+    class Plate(Io):
+        t: float = Var(8e-3, 4e-3, 20e-3, "m", "plate thickness")
+
+    Plate(t=1e-3)                    # ValidationError: below the limit 4e-3
+    design_space(Plate)              # GEMSEO design space over t (needs gemseo)
+
+This module also declares the solid case: material, boundary conditions per named patch
+(thermal and mechanical, discriminated by ``type``), the mesh, and the scalar results. A case
+can be written as YAML/JSON and validated with ``SolidCase.model_validate(...)``.
+
+Units are SI throughout; temperatures are in kelvin. Heat fluxes are positive *into* the solid.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Collection, Mapping
+from pathlib import Path
+from typing import TYPE_CHECKING, Annotated, Any, Literal, Optional, Union
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic.fields import FieldInfo
+
+if TYPE_CHECKING:  # gemseo is only needed for design_space
+    from gemseo.algos.design_space import DesignSpace
+
+__all__ = [
+    "ALUMINIUM",
+    "Box",
+    "Convection",
+    "CoupledConduction",
+    "CoupledForce",
+    "Displacement",
+    "Fixed",
+    "FixedComponents",
+    "FixedTemperature",
+    "GmshFile",
+    "HeatFlux",
+    "Interval",
+    "Io",
+    "Material",
+    "MechanicalBC",
+    "MechanicalSettings",
+    "Pressure",
+    "Rectangle",
+    "SolidCase",
+    "SolidResult",
+    "ThermalBC",
+    "ThermalSettings",
+    "Traction",
+    "Var",
+    "Vec",
+    "design_space",
+    "limits",
+    "unit",
+]
+
+
+class Io(BaseModel):
+    """Base of all models: no unknown names, immutable, finite values only."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
+
+
+def Var(  # noqa: N802 (reads like a type in the model declaration)
+    default: float,
+    lo: Optional[float] = None,
+    hi: Optional[float] = None,
+    unit: str = "-",
+    doc: str = "",
+) -> Any:
+    """A scalar field with its default, validity limits ``lo <= x <= hi``, unit and description."""
+    return Field(default, ge=lo, le=hi, description=doc, json_schema_extra={"unit": unit})
+
+
+def Vec(default: tuple[float, ...], unit: str = "-", doc: str = "") -> Any:  # noqa: N802
+    """A vector field (2 or 3 components) with its unit and description."""
+    return Field(default, description=doc, json_schema_extra={"unit": unit})
+
+
+def limits(field: FieldInfo) -> tuple[float, float]:
+    """The validity limits of a field (``ge``/``gt``, ``le``/``lt``; infinite if unset)."""
+    lo, hi = -math.inf, math.inf
+    for item in field.metadata:
+        lo = getattr(item, "ge", getattr(item, "gt", lo))
+        hi = getattr(item, "le", getattr(item, "lt", hi))
+    return lo, hi
+
+
+def unit(field: FieldInfo) -> str:
+    """The unit of a field, ``-`` if it has none."""
+    extra = field.json_schema_extra
+    return str(extra.get("unit", "-")) if isinstance(extra, dict) else "-"
+
+
+def design_space(
+    model: type[BaseModel],
+    fix: Collection[str] = (),
+    only: Optional[Collection[str]] = None,
+    bounds: Optional[Mapping[str, tuple[float, float]]] = None,
+) -> "DesignSpace":
+    """A GEMSEO design space over the scalar fields of ``model``, at their defaults.
+
+    ``fix``: fields held at their default; ``only``: the fields to include (in the model's
+    order); ``bounds``: narrower bounds than the model's limits for some fields.
+    """
+    from gemseo import create_design_space
+
+    bounds = dict(bounds or {})
+    names = [n for n in model.model_fields if n not in fix and (only is None or n in only)]
+    unknown = (set(only or ()) | set(fix) | set(bounds)) - set(model.model_fields)
+    if unknown:
+        raise ValueError(f"{model.__name__} has no fields {sorted(unknown)}")
+    if outside := set(bounds) - set(names):
+        raise ValueError(f"bounds for fields not in the design space: {sorted(outside)}")
+    space = create_design_space()
+    for name in names:
+        field = model.model_fields[name]
+        valid = limits(field)
+        lower, upper = bounds.get(name, valid)
+        if lower < valid[0] or upper > valid[1]:
+            raise ValueError(
+                f"{model.__name__}.{name}: bounds ({lower}, {upper}) widen its limits {valid}"
+            )
+        if not (math.isfinite(lower) and math.isfinite(upper)):
+            raise ValueError(f"{model.__name__}.{name} needs finite bounds for a design space")
+        space.add_variable(name, lower_bound=lower, upper_bound=upper, value=field.default)
+    return space
+
+
+# --------------------------------------------------------------------------------------------
+# Material
+
+
+class Material(Io):
+    """Isotropic linear thermoelastic solid; the defaults are aluminium 6061-T6."""
+
+    E: float = Var(68.9e9, 1e6, 1e13, "Pa", "Young's modulus")
+    nu: float = Var(0.33, 0.0, 0.499, "-", "Poisson's ratio")
+    alpha: float = Var(23.6e-6, 0.0, 1e-3, "1/K", "linear thermal expansion coefficient")
+    k: float = Var(167.0, 1e-3, 1e4, "W/(m K)", "thermal conductivity")
+    rho: float = Var(2700.0, 1.0, 3e4, "kg/m^3", "density")
+    cp: float = Var(896.0, 1.0, 1e5, "J/(kg K)", "specific heat capacity")
+
+
+ALUMINIUM = Material()
+
+
+# --------------------------------------------------------------------------------------------
+# Thermal boundary conditions (patches not listed are adiabatic)
+
+
+class FixedTemperature(Io):
+    type: Literal["fixedTemperature"] = "fixedTemperature"
+    T: float = Var(293.15, 0.0, 5000.0, "K", "wall temperature")
+
+
+class HeatFlux(Io):
+    type: Literal["heatFlux"] = "heatFlux"
+    q: float = Var(0.0, -1e9, 1e9, "W/m^2", "heat flux into the solid")
+
+
+class Convection(Io):
+    """``q = h (T_inf - T)`` into the solid."""
+
+    type: Literal["convection"] = "convection"
+    h: float = Var(10.0, 0.0, 1e8, "W/(m^2 K)", "heat transfer coefficient")
+    T_inf: float = Var(293.15, 0.0, 5000.0, "K", "ambient (fluid) temperature")
+
+
+class CoupledConduction(Io):
+    """A conjugate-heat-transfer interface, NeoFOAM's ``coupledConduction`` (Robin on both
+    sides): ``q = h_p (T_sink_p - T)`` with the partner's per-vertex heat transfer coefficient
+    ``h_p`` and sink temperature ``T_sink_p``, received every coupling iteration.
+    ``h``/``T_inf`` hold until the first exchange (``h = 0``: adiabatic)."""
+
+    type: Literal["coupledConduction"] = "coupledConduction"
+    h: float = Var(0.0, 0.0, 1e8, "W/(m^2 K)", "initial heat transfer coefficient")
+    T_inf: float = Var(293.15, 0.0, 5000.0, "K", "initial neighbour temperature")
+
+
+ThermalBC = Annotated[
+    Union[FixedTemperature, HeatFlux, Convection, CoupledConduction], Field(discriminator="type")
+]
+
+
+# --------------------------------------------------------------------------------------------
+# Mechanical boundary conditions (patches not listed are traction free)
+
+
+class Fixed(Io):
+    type: Literal["fixed"] = "fixed"
+
+
+class Displacement(Io):
+    type: Literal["displacement"] = "displacement"
+    value: tuple[float, ...] = Vec((0.0, 0.0, 0.0), "m", "prescribed displacement")
+
+
+class FixedComponents(Io):
+    """Some displacement components held at zero (symmetry plane, roller)."""
+
+    type: Literal["fixedComponents"] = "fixedComponents"
+    components: tuple[Literal["x", "y", "z"], ...] = ("x",)
+
+
+class Traction(Io):
+    type: Literal["traction"] = "traction"
+    value: tuple[float, ...] = Vec((0.0, 0.0, 0.0), "Pa", "surface traction vector")
+
+
+class Pressure(Io):
+    """A normal pressure pushing on the surface (traction ``-p n``)."""
+
+    type: Literal["pressure"] = "pressure"
+    p: float = Var(0.0, -1e10, 1e10, "Pa", "pressure")
+
+
+class CoupledForce(Io):
+    """A fluid-structure interface, NeoFOAM's ``coupledForce``: a per-vertex traction (force
+    per area) received from the fluid every coupling iteration; the solid sends its
+    displacement. ``p`` (a pressure) holds until the first exchange."""
+
+    type: Literal["coupledForce"] = "coupledForce"
+    p: float = Var(0.0, -1e10, 1e10, "Pa", "initial pressure")
+
+
+MechanicalBC = Annotated[
+    Union[Fixed, Displacement, FixedComponents, Traction, Pressure, CoupledForce],
+    Field(discriminator="type"),
+]
+
+
+# --------------------------------------------------------------------------------------------
+# Meshes
+
+
+class Interval(Io):
+    """1D mesh ``[x0, x0 + L]``; patches ``xmin``, ``xmax`` (thermal only)."""
+
+    type: Literal["interval"] = "interval"
+    length: float = Var(1.0, 1e-9, 1e6, "m", "length")
+    cells: int = Field(20, ge=1)
+    x0: float = Var(0.0, unit="m", doc="start")
+
+
+class Rectangle(Io):
+    """2D mesh; patches ``xmin``, ``xmax``, ``ymin``, ``ymax``."""
+
+    type: Literal["rectangle"] = "rectangle"
+    lengths: tuple[float, float] = Vec((1.0, 1.0), "m", "side lengths")
+    cells: tuple[int, int] = (20, 20)
+    origin: tuple[float, float] = Vec((0.0, 0.0), "m", "lower corner")
+    quadrilateral: bool = True
+
+
+class Box(Io):
+    """3D mesh; patches ``xmin``, ``xmax``, ``ymin``, ``ymax``, ``zmin``, ``zmax``."""
+
+    type: Literal["box"] = "box"
+    lengths: tuple[float, float, float] = Vec((1.0, 1.0, 1.0), "m", "side lengths")
+    cells: tuple[int, int, int] = (10, 10, 10)
+    origin: tuple[float, float, float] = Vec((0.0, 0.0, 0.0), "m", "lower corner")
+    hexahedral: bool = True
+
+
+class GmshFile(Io):
+    """A gmsh ``.msh`` file; patches are its named physical groups of dimension ``gdim - 1``
+    (from FreeCAD: export STEP, then :func:`neofoam_mechanics.mesh.step_to_msh`)."""
+
+    type: Literal["gmsh"] = "gmsh"
+    path: Path
+    gdim: int = Field(3, ge=2, le=3)
+    scale: float = Var(1.0, 1e-9, 1e9, "-", "coordinate scale (e.g. 1e-3 for mm)")
+
+
+MeshSpec = Annotated[Union[Interval, Rectangle, Box, GmshFile], Field(discriminator="type")]
+
+
+# --------------------------------------------------------------------------------------------
+# Solver settings and the case
+
+
+class ThermalSettings(Io):
+    """Heat conduction ``rho cp dT/dt = div(k grad T) + Q`` (backward Euler), or steady.
+
+    ``end_time``/``dt`` drive a standalone transient run; in a coupled NeoFOAM case the
+    shared time loop gives the step instead."""
+
+    patches: dict[str, ThermalBC] = Field(default_factory=dict)
+    source: float = Var(0.0, -1e12, 1e12, "W/m^3", "volumetric heat source")
+    transient: bool = False
+    T_init: float = Var(293.15, 0.0, 5000.0, "K", "initial temperature")
+    end_time: float = Var(1.0, 0.0, 1e9, "s", "end time of a standalone transient run")
+    dt: float = Var(1.0, 1e-9, 1e9, "s", "time step of a standalone transient run")
+    degree: int = Field(1, ge=1, le=3)
+
+
+class MechanicalSettings(Io):
+    """Linear (thermo)elasticity, small strain. 2D meshes are plane strain or plane stress.
+
+    Quasi-static by default; ``dynamic`` adds inertia (generalized-alpha, as NeoFOAM's
+    ``linearElasticity``), with the step from the coupled time loop or ``dt``/``end_time``."""
+
+    patches: dict[str, MechanicalBC] = Field(default_factory=dict)
+    dynamic: bool = False
+    end_time: float = Var(1.0, 0.0, 1e9, "s", "end time of a standalone dynamic run")
+    dt: float = Var(1e-3, 1e-12, 1e9, "s", "time step of a standalone dynamic run")
+    T_ref: float = Var(293.15, 0.0, 5000.0, "K", "stress-free temperature")
+    thermal_strain: bool = True
+    plane: Literal["strain", "stress"] = "strain"
+    gravity: tuple[float, ...] = Vec((0.0, 0.0, 0.0), "m/s^2", "body acceleration")
+    degree: int = Field(1, ge=1, le=3)
+
+
+class SolidCase(Io):
+    """A solid region: mesh, material, and optional thermal and mechanical problems.
+
+    With both, the thermal solution drives the thermal strain of the mechanical problem
+    (one-way thermo-mechanical coupling)."""
+
+    mesh: MeshSpec
+    material: Material = ALUMINIUM
+    thermal: Optional[ThermalSettings] = None
+    mechanical: Optional[MechanicalSettings] = None
+
+    @model_validator(mode="after")
+    def _check(self) -> "SolidCase":
+        if self.thermal is None and self.mechanical is None:
+            raise ValueError("a solid case needs a thermal and/or a mechanical problem")
+        if self.mechanical is not None and isinstance(self.mesh, Interval):
+            raise ValueError("elasticity needs a 2D or 3D mesh")
+        return self
+
+
+class SolidResult(Io):
+    """Scalar results of a solid solve (absent physics give NaN-free defaults of 0)."""
+
+    T_max: float = Var(0.0, unit="K", doc="maximum temperature")
+    T_min: float = Var(0.0, unit="K", doc="minimum temperature")
+    T_mean: float = Var(0.0, unit="K", doc="volume-averaged temperature")
+    Q_in: float = Var(0.0, unit="W", doc="net heat flow into the solid through its boundary")
+    u_max: float = Var(0.0, 0.0, unit="m", doc="maximum displacement magnitude")
+    von_mises_max: float = Var(0.0, 0.0, unit="Pa", doc="maximum von Mises stress")
+    volume: float = Var(0.0, 0.0, unit="m^3", doc="solid volume (area in 2D)")

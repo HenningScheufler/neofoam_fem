@@ -1,0 +1,52 @@
+[project]
+name = "neofoam-mechanics"
+version = "0.1.0"
+description = "FEniCSx (dolfinx) solid mechanics and heat conduction add-on for NeoFOAM"
+authors = [{ name = "Henning Scheufler", email = "henning.scheufler@web.de" }]
+requires-python = ">=3.10"
+# dolfinx and neofoam come from the pixi environment (conda-forge / built from source).
+dependencies = []
+
+[project.scripts]
+neofoam-mechanics = "neofoam_mechanics.cli:main"
+
+# Imported by neofoam on every command (feat/plugin-entry-points): lets the multi-region
+# solver registry resolve the region solvers below.
+[project.entry-points."neofoam.plugins"]
+mechanics = "neofoam_mechanics.plugin"
+
+# Exposed as `neofoam solver <name>` (feat/plugin-entry-points): run(argv) callables.
+[project.entry-points."neofoam.solvers"]
+fenicsxSolid = "neofoam_mechanics.solver:run"
+multiRunMechanics = "neofoam_mechanics.solver:run_multi_region"
+
+# Region solvers (neofoam SolverSpec objects) for `regionSolvers` in system/controlDict.yaml
+# of a NeoFOAM multiRun case. NeoFOAM's registry only scans neofoam.solver.<name>; this
+# group is resolved by neofoam_mechanics.plugin (see README).
+[project.entry-points."neofoam.region_solvers"]
+fenicsxSolid = "neofoam_mechanics.region:fenicsxSolid"
+
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "neofoam: needs neofoam built from the multiphysics branch (pixi run install-neofoam)",
+    "openfoam: needs OpenFOAM sourced and neofoam's OpenFOAM bindings (pybFoam)",
+    "slow: takes more than a few seconds",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["neofoam_mechanics"]

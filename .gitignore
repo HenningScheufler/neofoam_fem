@@ -1,0 +1,21 @@
+# pixi environments
+.pixi/*
+!.pixi/config.toml
+
+# out-of-source NeoFOAM build (pixi run -e cfd install-neofoam)
+build/
+
+# python
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# example output
+examples/*/runs/
+examples/*/results/
+*.msh
+*.bp/
+*.xdmf
+*.h5
+ext/
