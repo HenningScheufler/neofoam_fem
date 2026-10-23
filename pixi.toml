@@ -11,6 +11,9 @@ version = "0.1.0"
 NEOFOAM_SRC = "$PIXI_PROJECT_ROOT/ext/NeoFOAM"
 # System OpenFOAM (Int32, system OpenMPI 4) that NeoFOAM and pybFoam link against.
 FOAM_BASHRC = "$HOME/OpenFOAM/OpenFOAM-v2406/etc/bashrc"
+# One thread per process: MUMPS/OpenBLAS threads in the dolfinx solves oversubscribe the cores
+# in a coupled run (flow_over_heated_plate: 2 min 21 s with, 44 s without).
+OMP_NUM_THREADS = "1"
 
 [dependencies]
 python = "3.12.*"

@@ -1,0 +1,9 @@
+#!/bin/sh
+cd "${0%/*}" || exit                                # Run from this directory
+#------------------------------------------------------------------------------
+
+rm -rf results log.* system/controlDict constant/fluid/polyMesh
+# The time directories the run wrote
+find . -maxdepth 1 -regex '\./[0-9.e+-]+' ! -name 0 -exec rm -rf {} +
+
+#------------------------------------------------------------------------------

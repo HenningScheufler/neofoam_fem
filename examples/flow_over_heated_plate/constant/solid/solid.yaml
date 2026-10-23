@@ -1,0 +1,11 @@
+# The plate of NeoFOAM's flowOverHeatedPlate tutorial (constant/solid/{mesh,thermalProperties}.yaml
+# and 0/solid/T.yaml there) as a neofoam_mechanics SolidCase for the fenicsxSolid region solver.
+mesh: {type: rectangle, lengths: [1.0, 0.25], origin: [0.0, -0.25], cells: [100, 25], quadrilateral: false}
+material: {k: 100.0, rho: 1.0, cp: 100.0}
+thermal:
+  transient: true
+  degree: 2
+  T_init: 310.0
+  patches:
+    ymin: {type: fixedTemperature, T: 310.0}
+    ymax: {type: coupledConduction}

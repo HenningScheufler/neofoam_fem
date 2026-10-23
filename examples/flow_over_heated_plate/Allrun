@@ -1,0 +1,26 @@
+#!/bin/sh
+cd "${0%/*}" || exit                                # Run from this directory
+#------------------------------------------------------------------------------
+# NeoFOAM's flowOverHeatedPlate tutorial (conjugate heat transfer, preCICE's
+# flow-over-heated-plate) with the plate as a neofoam_mechanics fenicsxSolid
+# region instead of NeoFOAM's heatConduction. The fluid is NeoFOAM's
+# incompressibleFluidNeoN (or incompressibleFluid on OpenFOAM via pybFoam:
+# ./Allrun incompressibleFluid). multiRun couples them in one process
+# (coupledConduction, Robin-Robin, IQN-ILS; system/regionCoupling.yaml).
+#
+# Needs neofoam installed into this project's pixi environment
+# (pixi run install-neofoam). OpenFOAM is sourced here (blockMesh, pybFoam).
+fluid=${1:-incompressibleFluidNeoN}
+./Allclean
+. "$HOME/OpenFOAM/OpenFOAM-v2406/etc/bashrc" || true
+pixi="pixi run --manifest-path ../../pixi.toml"
+
+sed -i "s/^  fluid: .*/  fluid: $fluid/" system/controlDict.yaml
+$pixi python -c "from pathlib import Path; \
+from neofoam.solver.heatConductionNeoN.configs import write_foam_control_dict; \
+write_foam_control_dict(Path('.'))" || exit 1
+blockMesh -region fluid > log.blockMesh 2>&1 || exit 1
+
+$pixi python -m neofoam_mechanics.solver > log.multiRun 2>&1 || exit 1
+[ -f compare.py ] && $pixi python compare.py | tee log.compare
+#------------------------------------------------------------------------------
