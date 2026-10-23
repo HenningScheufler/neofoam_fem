@@ -39,7 +39,6 @@ from typing import Annotated, Any, Optional
 
 import numpy as np
 import yaml
-
 from neofoam.algorithms.solution_loop.solution_loop import SolutionLoopPredicate, solutionLoop
 from neofoam.framework.context import Context
 from neofoam.framework.coupling import (
@@ -142,7 +141,6 @@ class _VtkHdfOutput:
         from dolfinx import fem
         from neofoam.io.vtkhdf import VtkCells, VtkHdfWriter
 
-
         msh = region.mesh.mesh
         self.region = region
         self._V = fem.functionspace(msh, ("Lagrange", 1))
@@ -214,11 +212,19 @@ def create_init(case_dir: Optional[Path] = None, region: Optional[str] = None) -
         builder.add(init_model("solid", create_solid))
         if case.thermal is not None:
             builder.add(
-                field("T", lambda ctx: ctx["models.solid"].region.thermal.T, depends_on=["models.solid"])
+                field(
+                    "T",
+                    lambda ctx: ctx["models.solid"].region.thermal.T,
+                    depends_on=["models.solid"],
+                )
             )
         if case.mechanical is not None:
             builder.add(
-                field("D", lambda ctx: ctx["models.solid"].region.mechanical.u, depends_on=["models.solid"])
+                field(
+                    "D",
+                    lambda ctx: ctx["models.solid"].region.mechanical.u,
+                    depends_on=["models.solid"],
+                )
             )
         return builder.build()
 

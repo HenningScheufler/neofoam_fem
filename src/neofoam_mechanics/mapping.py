@@ -168,7 +168,9 @@ class Projection:
         f = values[self._nearest]  # (nq,) or (nq, c)
         out_shape = (self.n_target,) + values.shape[1:]
         out = np.zeros(out_shape)
-        contrib = self._weights[..., None] * f[:, None, ...] if f.ndim > 1 else self._weights * f[:, None]
+        contrib = (
+            self._weights[..., None] * f[:, None, ...] if f.ndim > 1 else self._weights * f[:, None]
+        )
         np.add.at(out, self._nodes.reshape(-1), contrib.reshape((-1,) + values.shape[1:]))
         with np.errstate(invalid="ignore", divide="ignore"):
             lumped = self._lumped.reshape((-1,) + (1,) * (values.ndim - 1))

@@ -10,7 +10,11 @@ import pytest
 import yaml
 
 pytest.importorskip("dolfinx")
-neofoam = pytest.importorskip("neofoam.framework.coupling", reason="needs neofoam (feat/fsi)")
+neofoam = pytest.importorskip(
+    "neofoam.framework.coupling",
+    reason="needs neofoam (feat/fsi), OpenFOAM sourced",
+    exc_type=ImportError,
+)
 
 pytestmark = pytest.mark.neofoam
 
@@ -80,7 +84,12 @@ def composite_slab(tmp_path: Path) -> Path:
     _write(
         case / "constant/right/solid.yaml",
         {
-            "mesh": {"type": "rectangle", "lengths": [0.5, 0.1], "cells": [7, 3], "origin": [0.5, 0.0]},
+            "mesh": {
+                "type": "rectangle",
+                "lengths": [0.5, 0.1],
+                "cells": [7, 3],
+                "origin": [0.5, 0.0],
+            },
             "material": {"k": K_RIGHT, "rho": 1.0, "cp": 1.0},
             "thermal": {
                 "transient": True,

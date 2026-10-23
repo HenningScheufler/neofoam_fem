@@ -1,0 +1,47 @@
+--- a/src/neofoam/framework/solver/registry.py	2026-10-23 14:26:55.844841057 +0200
++++ b/src/neofoam/framework/solver/registry.py	2026-10-23 14:26:55.872639417 +0200
+@@ -19,6 +19,7 @@
+ from __future__ import annotations
+ 
+ import importlib
++from importlib import metadata
+ from pathlib import Path
+ from typing import Any
+ 
+@@ -42,15 +43,29 @@
+     return names
+ 
+ 
++#: Entry point group of region solvers from other packages: name = "module:SolverSpec".
++REGION_SOLVER_GROUP = "neofoam.region_solvers"
++
++
++def _plugin_solvers() -> dict[str, metadata.EntryPoint]:
++    """Region solvers that installed packages contribute (unloaded)."""
++    return {ep.name: ep for ep in metadata.entry_points(group=REGION_SOLVER_GROUP)}
++
++
+ def list_solver_names() -> list[str]:
+-    """Registered solver names (discovered from disk — pulls no pybFoam)."""
+-    return _discover_solver_names()
++    """Registered solver names: built-in (from disk) and plugin entry points; pulls no pybFoam."""
++    return sorted(set(_discover_solver_names()) | set(_plugin_solvers()))
+ 
+ 
+ def resolve_solver(name: str) -> Any:
+-    """Resolve a registered solver spec by name; unknown name fails fast."""
++    """Resolve a registered solver spec by name; built-in names win; unknown name fails fast."""
+     known = _discover_solver_names()
+-    if name not in known:
+-        raise ValueError(f"unknown solver {name!r}; known solvers: {', '.join(known)}")
+-    module = importlib.import_module(f"neofoam.solver.{name}.{name}")
+-    return getattr(module, name)
++    if name in known:
++        module = importlib.import_module(f"neofoam.solver.{name}.{name}")
++        return getattr(module, name)
++    plugins = _plugin_solvers()
++    if name in plugins:
++        return plugins[name].load()
++    raise ValueError(
++        f"unknown solver {name!r}; known solvers: {', '.join(sorted({*known, *plugins}))}"
++    )

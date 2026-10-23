@@ -98,7 +98,9 @@ def test_coupled_force_with_its_initial_pressure_matches_a_pressure_load() -> No
     coupled.solve()
     reference.solve()
 
-    assert np.allclose(coupled.mechanical.u.x.array, reference.mechanical.u.x.array, rtol=1e-9, atol=1e-15)
+    assert np.allclose(
+        coupled.mechanical.u.x.array, reference.mechanical.u.x.array, rtol=1e-9, atol=1e-15
+    )
     side = coupled.mechanical_interface("ymax")
     assert np.allclose(side.traction(), [0.0, -2e4])
     # received tractions replace the initial pressure

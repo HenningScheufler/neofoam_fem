@@ -120,3 +120,26 @@ def test_cantilever_tip_deflection_matches_euler_bernoulli() -> None:
     deflection = -u[tip, 2].mean()
     exact = P * L**3 / (3 * AL.E * b * h**3 / 12)
     assert deflection == pytest.approx(exact, rel=1e-2)
+
+
+def test_iterative_solver_matches_the_direct_one() -> None:
+    def cantilever(linear_solver: str) -> np.ndarray:
+        case = SolidCase(
+            mesh=Box(lengths=(1.0, 0.1, 0.1), cells=(20, 2, 2), hexahedral=False),
+            material=AL,
+            thermal=ThermalSettings(patches={"xmax": FixedTemperature(T=T_REF + DT)}),
+            mechanical=MechanicalSettings(
+                T_ref=T_REF,
+                degree=2,
+                linear_solver=linear_solver,
+                patches={"xmin": Fixed(), "zmax": Traction(value=(0.0, 0.0, -1e4))},
+            ),
+        )
+        solid = SolidRegion(case)
+        solid.run()
+        u = solid.mechanical.u.x.array.copy()
+        solid.close()
+        return u
+
+    direct, iterative = cantilever("direct"), cantilever("iterative")
+    assert np.max(np.abs(iterative - direct)) < 1e-7 * np.max(np.abs(direct))

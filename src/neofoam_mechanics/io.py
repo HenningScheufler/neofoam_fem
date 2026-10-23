@@ -314,6 +314,9 @@ class MechanicalSettings(Io):
     plane: Literal["strain", "stress"] = "strain"
     gravity: tuple[float, ...] = Vec((0.0, 0.0, 0.0), "m/s^2", "body acceleration")
     degree: int = Field(1, ge=1, le=3)
+    #: ``direct``: LU (MUMPS); ``iterative``: CG with smoothed-aggregation AMG (GAMG) and the
+    #: rigid body modes as near-null space, for large 3D meshes (much less memory than LU)
+    linear_solver: Literal["direct", "iterative"] = "direct"
 
 
 class SolidCase(Io):

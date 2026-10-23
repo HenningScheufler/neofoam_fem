@@ -32,11 +32,10 @@ from typing import Any, Optional
 
 import numpy as np
 import ufl
-from mpi4py import MPI
-
 from dolfinx import fem
 from dolfinx import mesh as dmesh
 from dolfinx.fem.petsc import LinearProblem
+from mpi4py import MPI
 
 from neofoam_mechanics.io import (
     Convection,
@@ -64,7 +63,47 @@ __all__ = [
 ]
 
 _LU = {"ksp_type": "preonly", "pc_type": "lu", "pc_factor_mat_solver_type": "mumps"}
+_AMG = {
+    "ksp_type": "cg",
+    "ksp_rtol": 1e-10,
+    "ksp_max_it": 2000,
+    "ksp_error_if_not_converged": True,
+    "pc_type": "gamg",
+    "pc_gamg_coarse_eq_limit": 1000,
+    "mg_levels_ksp_type": "chebyshev",
+    "mg_levels_pc_type": "jacobi",
+}
 _COUNTER = iter(range(1_000_000))
+
+
+def _rigid_body_modes(V: fem.FunctionSpace) -> Any:
+    """The rigid body modes of a vector space as a PETSc near-null space (for GAMG)."""
+    from dolfinx import la
+    from petsc4py import PETSc
+
+    gdim = V.mesh.geometry.dim
+    n_modes = 3 if gdim == 2 else 6
+    index_map, bs = V.dofmap.index_map, V.dofmap.index_map_bs
+    vecs = [la.vector(index_map, bs) for _ in range(n_modes)]
+    basis = [v.array.reshape(-1, bs) for v in vecs]
+    x = V.tabulate_dof_coordinates()  # one row per node (block)
+    for i in range(gdim):  # translations
+        basis[i][:, i] = 1.0
+    if gdim == 2:
+        basis[2][:, 0], basis[2][:, 1] = -x[:, 1], x[:, 0]
+    else:
+        basis[3][:, 0], basis[3][:, 1] = -x[:, 1], x[:, 0]
+        basis[4][:, 0], basis[4][:, 2] = x[:, 2], -x[:, 0]
+        basis[5][:, 2], basis[5][:, 1] = x[:, 1], -x[:, 2]
+    la.orthonormalize(vecs)
+    petsc_vecs = [
+        PETSc.Vec().createWithArray(
+            v.array[: bs * index_map.size_local], bsize=bs, comm=V.mesh.comm
+        )
+        for v in vecs
+    ]
+    return PETSc.NullSpace().create(vectors=petsc_vecs, comm=V.mesh.comm)
+
 
 # generalized-alpha parameters of NeoFOAM's linearElasticity (preCICE's solid-fenics)
 ALPHA_M, ALPHA_F = 0.2, 0.4
@@ -398,14 +437,17 @@ class MechanicalProblem:
         else:
             a = ufl.inner(self.sigma(u), self.eps(v)) * dx
             L = loads
+        iterative = settings.linear_solver == "iterative"
         self._problem = LinearProblem(
             a,
             L,
             bcs=bcs,
             u=self.u,
             petsc_options_prefix=f"nfm_mechanical_{next(_COUNTER)}_",
-            petsc_options=_LU,
+            petsc_options=_AMG if iterative else _LU,
         )
+        if iterative:
+            self._problem.A.setNearNullSpace(_rigid_body_modes(self.V))
         self._interfaces: dict[str, MechanicalInterface] = {}
         self._von_mises: Optional[fem.Function] = None
 
@@ -429,9 +471,7 @@ class MechanicalProblem:
             s_zz: Any = 0.0
         else:  # plane strain: eps_zz = 0
             s_zz = self._lam * ufl.tr(self.eps(self.u)) - self._beta * self.dT
-        return ufl.as_matrix(
-            [[s[0, 0], s[0, 1], 0.0], [s[1, 0], s[1, 1], 0.0], [0.0, 0.0, s_zz]]
-        )
+        return ufl.as_matrix([[s[0, 0], s[0, 1], 0.0], [s[1, 0], s[1, 1], 0.0], [0.0, 0.0, s_zz]])
 
     def von_mises(self) -> fem.Function:
         """The von Mises stress, interpolated into DG of degree ``degree - 1``."""
@@ -467,9 +507,10 @@ class MechanicalProblem:
         c0 = 1 / (BETA * dt**2)
         a_new = c0 * (u - self.u_old - dt * self.v_old) - (1 - 2 * BETA) / (2 * BETA) * self.a_old
         inertia = rho * ufl.dot((1 - ALPHA_M) * a_new + ALPHA_M * self.a_old, v) * dx
-        stiffness = ufl.inner(
-            (1 - ALPHA_F) * self.sigma(u) + ALPHA_F * self.sigma(self.u_old), self.eps(v)
-        ) * dx
+        stiffness = (
+            ufl.inner((1 - ALPHA_F) * self.sigma(u) + ALPHA_F * self.sigma(self.u_old), self.eps(v))
+            * dx
+        )
         form = inertia + stiffness - loads
         return ufl.lhs(form), ufl.rhs(form)
 
@@ -596,7 +637,9 @@ class SolidRegion:
             case.mechanical.patches if case.mechanical else ()
         )
         if unknown := used - set(mesh.patches):
-            raise ValueError(f"unknown patches {sorted(unknown)}; the mesh has {sorted(mesh.patches)}")
+            raise ValueError(
+                f"unknown patches {sorted(unknown)}; the mesh has {sorted(mesh.patches)}"
+            )
         self.ds = ufl.Measure("ds", domain=msh, subdomain_data=mesh.facet_tags)
         self.dx = ufl.Measure("dx", domain=msh)
         self.thermal = ThermalProblem(self) if case.thermal else None
@@ -642,6 +685,14 @@ class SolidRegion:
             if writer:
                 writer.write(self.time)
         return self.result()
+
+    def close(self) -> None:
+        """Free the PETSc solvers and matrices now (the region and its problems reference each
+        other, so without this their memory waits for Python's cycle collector)."""
+        for problem in (self.thermal, self.mechanical):
+            if problem is not None and problem._problem is not None:
+                problem._problem.__del__()
+                problem._problem = None
 
     # coupling views ---------------------------------------------------------------------------
 

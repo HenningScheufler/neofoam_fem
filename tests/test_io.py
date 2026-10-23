@@ -61,7 +61,9 @@ def test_solid_case_from_yaml_like_data_with_discriminated_conditions() -> None:
                     "zmin": {"type": "convection", "h": 10, "T_inf": 300},
                 }
             },
-            "mechanical": {"patches": {"xmin": {"type": "fixed"}, "channel": {"type": "coupledForce"}}},
+            "mechanical": {
+                "patches": {"xmin": {"type": "fixed"}, "channel": {"type": "coupledForce"}}
+            },
         }
     )
     assert isinstance(case.mesh, Box)

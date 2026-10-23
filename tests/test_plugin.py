@@ -30,7 +30,7 @@ def test_solvers_entry_points_are_run_argv_callables() -> None:
 
 @pytest.mark.neofoam
 def test_region_solver_entry_point_resolves_through_the_neofoam_registry() -> None:
-    pytest.importorskip("neofoam.framework.coupling")
+    pytest.importorskip("neofoam.framework.coupling", exc_type=ImportError)
     from neofoam.framework.solver import registry
 
     from neofoam_mechanics import plugin  # importing it installs the lookup

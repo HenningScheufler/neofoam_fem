@@ -14,6 +14,8 @@ FOAM_BASHRC = "$HOME/OpenFOAM/OpenFOAM-v2406/etc/bashrc"
 # One thread per process: MUMPS/OpenBLAS threads in the dolfinx solves oversubscribe the cores
 # in a coupled run (flow_over_heated_plate: 2 min 21 s with, 44 s without).
 OMP_NUM_THREADS = "1"
+# Heavy jobs run under a hard memory cap (no swap) and report their peak RSS.
+CAPPED = "systemd-run --user --scope --quiet -p MemoryMax=6G -p MemorySwapMax=0 /usr/bin/time -f peak_rss_KB=%M"
 
 [dependencies]
 python = "3.12.*"
@@ -56,9 +58,11 @@ gemseo = ">=6.3,<7"
 [tasks]
 # Installing the package is what registers its entry points with neofoam.
 install-plugin = 'pip install -e . --no-build-isolation --no-deps'
-test = { cmd = "pytest -v", depends-on = ["install-plugin"] }
-# Runs with OpenFOAM sourced: the tests that need NeoFOAM (marker neofoam) skip without it.
-test-neofoam = { cmd = '''bash -c 'source "$FOAM_BASHRC" || true; pytest -v -m neofoam' ''', depends-on = ["install-plugin"] }
+# With OpenFOAM sourced (neofoam's bindings link it), under the memory cap; the tests marked
+# neofoam skip without a neofoam build. test-fem runs only the dolfinx tests.
+test = { cmd = '''bash -c 'source "$FOAM_BASHRC" 2>/dev/null || true; $CAPPED pytest -v' ''', depends-on = ["install-plugin"] }
+test-neofoam = { cmd = '''bash -c 'source "$FOAM_BASHRC" 2>/dev/null || true; $CAPPED pytest -v -m neofoam' ''', depends-on = ["install-plugin"] }
+test-fem = { cmd = "$CAPPED pytest -v -m 'not neofoam'", depends-on = ["install-plugin"] }
 # A local clone of NeoFOAM's multiphysics branch (feat/fsi) in ext/NeoFOAM; the NeoFOAM
 # repository and its worktrees are only read.
 clone-neofoam = '''test -d "$NEOFOAM_SRC" || git clone --no-hardlinks --branch feat/fsi \
@@ -69,12 +73,27 @@ clone-neofoam = '''test -d "$NEOFOAM_SRC" || git clone --no-hardlinks --branch f
 # fenicsx/pixi.toml does). Re-run after C++ changes in $NEOFOAM_SRC.
 [tasks.install-neofoam]
 args = [{ arg = "cc", default = "/usr/bin/cc" }, { arg = "cxx", default = "/usr/bin/c++" }]
-cmd = '''bash -c 'set -e; source "$FOAM_BASHRC" || true; \
-  export CC={{ cc }} CXX={{ cxx }} CMAKE_GENERATOR=Ninja; \
+# At most 8 compile jobs, under a 12 GB memory cap; the peak RSS is printed at the end.
+cmd = '''systemd-run --user --scope --quiet -p MemoryMax=12G -p MemorySwapMax=0 \
+  /usr/bin/time -f "install-neofoam peak_rss_KB=%M wall=%e s" \
+  bash -c 'set -e; source "$FOAM_BASHRC" || true; \
+  export CC={{ cc }} CXX={{ cxx }} CMAKE_GENERATOR=Ninja CMAKE_BUILD_PARALLEL_LEVEL=8 MAKEFLAGS=-j8; \
   pip install --no-build-isolation --no-deps "pybFoam>=0.5.3,<0.6"; \
   pip install --no-build-isolation --no-deps "$NEOFOAM_SRC" -v \
     --config-settings=build-dir="$PIXI_PROJECT_ROOT/build/neofoam" \
+    --config-settings=build-tool-args=-j8 \
     --config-settings=cmake.define.CPM_USE_LOCAL_PACKAGES=OFF \
     --config-settings=cmake.define.Kokkos_ENABLE_CUDA=OFF \
     --config-settings=cmake.define.NEOFOAM_WITH_MPI=ON' '''
 depends-on = ["clone-neofoam"]
+
+# The cold plate example, one job at a time, each under the memory cap of $CAPPED.
+[tasks.cold-plate]
+cwd = "examples/cold_plate_solid"
+cmd = '''bash -c 'set -e; source "$FOAM_BASHRC" || true; mkdir -p results; \
+  $CAPPED python geometry.py; \
+  $CAPPED python run_standalone.py | tee results/log.standalone; \
+  $CAPPED python run_coupled.py > results/log.coupled 2>&1; tail -20 results/log.coupled; \
+  $CAPPED python run_one_way.py | tee results/log.one_way; \
+  $CAPPED python study.py > results/log.study 2>&1; tail -3 results/log.study' '''
+depends-on = ["install-plugin"]

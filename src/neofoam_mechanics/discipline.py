@@ -3,8 +3,10 @@
 
 The decorated function maps an input model (:class:`neofoam_mechanics.io.Io`, with limits
 and units) to a :class:`~neofoam_mechanics.io.SolidCase`; an optional reader, registered with
-``@<case>.qoi``, turns the solved region into the output model (default: the case's
-:class:`~neofoam_mechanics.io.SolidResult`, or the fields of ``outputs`` taken from it)::
+``@<case>.qoi`` as ``read(region, inputs)``, turns the solved region into the output model
+(default: the fields of ``outputs`` taken from the region's
+:class:`~neofoam_mechanics.io.SolidResult`). ``@<case>.setup`` registers ``prepare(region,
+inputs)``, run before the solve (e.g. mapped CFD data on a coupled patch)::
 
     class Plate(Io):
         q: float = Var(2e4, 0.0, 1e5, "W/m^2", "heat flux of the cells")
@@ -20,7 +22,9 @@ and units) to a :class:`~neofoam_mechanics.io.SolidCase`; an optional reader, re
 
     discipline = plate.discipline()       # a gemseo Discipline: inputs q, h; outputs T_max, ...
 
-Evaluations run in-process (dolfinx JIT-compiles each form once per process). With a
+Each evaluation runs in a fresh process by default (``isolate=True``: memory held by
+PETSc/dolfinx cannot accumulate over a DOE; peak memory is logged in ``resources.json``),
+or in-process with ``isolate=False`` (each region is closed and collected after use). With a
 ``run_root`` each evaluation is cached in ``<run_root>/<name>-<hash of inputs>/`` (inputs.json,
 outputs.json, ``failed``), so a re-run study only computes the missing points; a failed
 evaluation raises :class:`CaseFailedError`, a ``ValueError`` that a GEMSEO DOE logs and skips.
@@ -29,9 +33,14 @@ Outputs outside the output model's limits fail the evaluation too.
 
 from __future__ import annotations
 
+import gc
 import hashlib
+import inspect
 import json
 import math
+import subprocess
+import sys
+import tempfile
 import traceback
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -48,7 +57,7 @@ if TYPE_CHECKING:
 
 __all__ = ["CaseFailedError", "SolidCaseFunction", "solid_case"]
 
-QoiReader = Callable[["SolidRegion", SolidResult], Union[Mapping[str, float], BaseModel]]
+QoiReader = Callable[["SolidRegion", Any], Union[Mapping[str, float], BaseModel]]
 
 
 class CaseFailedError(ValueError):
@@ -64,15 +73,23 @@ class SolidCaseFunction:
         inputs: type[BaseModel],
         outputs: type[BaseModel],
         run_root: Optional[Path] = None,
+        isolate: bool = True,
     ) -> None:
+        if isolate and build.__module__ == "__main__":
+            raise ValueError(
+                f"case {build.__name__!r} is defined in the script being run; move it to a "
+                "module (each evaluation imports it in a fresh process) or pass isolate=False"
+            )
         self.build = build
+        self.isolate = isolate
+        self.source_file = Path(inspect.getfile(build)).resolve()
         self.name = build.__name__
         self.input_model = inputs
         self.output_model = outputs
         self.outputs = tuple(outputs.model_fields)
         self.run_root = run_root
         self._read_qoi: Optional[QoiReader] = None
-        self.last_region: Optional["SolidRegion"] = None
+        self._setup: Optional[Callable[["SolidRegion", Any], None]] = None
 
     @property
     def defaults(self) -> dict[str, float]:
@@ -83,9 +100,17 @@ class SolidCaseFunction:
         return {n: float(f.default) for n, f in fields.items()}
 
     def qoi(self, read: QoiReader) -> QoiReader:
-        """Register the function that reads the outputs from the solved region."""
+        """Register ``read(region, inputs) -> outputs`` (the solved region and the input model;
+        ``region.result()`` has the scalar :class:`SolidResult`)."""
         self._read_qoi = read
         return read
+
+    def setup(self, prepare: Callable[["SolidRegion", Any], None]) -> Callable[..., None]:
+        """Register a function ``prepare(region, inputs)`` run on the built region before the
+        solve, e.g. to set per-vertex Robin data on a coupledConduction patch from a mapped
+        CFD result (``region.thermal_interface(patch).receive(T_sink, h)``)."""
+        self._setup = prepare
+        return prepare
 
     def run_dir(self, inputs: Mapping[str, float]) -> Optional[Path]:
         if self.run_root is None:
@@ -97,6 +122,8 @@ class SolidCaseFunction:
         """Build and solve the case at ``inputs`` (validated), or reuse a cached run."""
         values = self.input_model(**{**self.defaults, **inputs}).model_dump()
         run_dir = self.run_dir(values)
+        if self.isolate:
+            return self._evaluate_isolated(values, run_dir)
         if run_dir is not None:
             finished, failed = run_dir / "outputs.json", run_dir / "failed"
             if finished.exists():
@@ -115,23 +142,57 @@ class SolidCaseFunction:
             (run_dir / "outputs.json").write_text(json.dumps(outputs, indent=2))
         return outputs
 
+    def _evaluate_isolated(
+        self, values: Mapping[str, float], run_dir: Optional[Path]
+    ) -> dict[str, float]:
+        """Solve in a fresh ``python -m neofoam_mechanics._evaluate`` process."""
+        if run_dir is None:
+            run_dir = Path(tempfile.mkdtemp(prefix=f"{self.name}-"))
+        finished, failed = run_dir / "outputs.json", run_dir / "failed"
+        if finished.exists():
+            return dict(json.loads(finished.read_text()))
+        if failed.exists():
+            raise CaseFailedError(f"{failed.read_text()}\n(delete {run_dir} to retry)")
+        run_dir.mkdir(parents=True, exist_ok=True)
+        (run_dir / "inputs.json").write_text(json.dumps(dict(values), indent=2))
+        command = [
+            sys.executable,
+            "-m",
+            "neofoam_mechanics._evaluate",
+            str(self.source_file),
+            self.name,
+            str(run_dir),
+        ]
+        with (run_dir / "log").open("w") as log:
+            code = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT).returncode
+        if failed.exists():
+            raise CaseFailedError(failed.read_text())
+        if code != 0 or not finished.exists():
+            tail = "\n".join((run_dir / "log").read_text().splitlines()[-20:])
+            raise RuntimeError(f"evaluation of {self.name!r} in {run_dir} failed ({code}):\n{tail}")
+        return dict(json.loads(finished.read_text()))
+
     def _solve(self, values: Mapping[str, float]) -> dict[str, float]:
         from neofoam_mechanics.solid import SolidRegion
 
         where = f"case {self.name!r} at {dict(values)}"
         try:
-            case = self.build(self.input_model(**values))
-            region = SolidRegion(case)
+            x = self.input_model(**values)
+            region = SolidRegion(self.build(x))
+            if self._setup is not None:
+                self._setup(region, x)
             result = region.run()
         except Exception as error:  # noqa: BLE001 (a failed point, not a bug in the study)
             raise CaseFailedError(f"{where}: {error}\n{traceback.format_exc()}") from error
-        self.last_region = region
         read: Any
         if self._read_qoi is not None:
-            read = self._read_qoi(region, result)
+            read = self._read_qoi(region, x)
         else:
             read = {n: getattr(result, n) for n in self.outputs}
         read = read.model_dump() if isinstance(read, BaseModel) else dict(read)
+        region.close()
+        del region
+        gc.collect()
         outputs = {n: float(v) for n, v in read.items()}
         if set(outputs) != set(self.outputs):
             raise ValueError(f"{where}: qoi returned {sorted(outputs)}, not {sorted(self.outputs)}")
@@ -153,12 +214,16 @@ def solid_case(
     inputs: type[BaseModel],
     outputs: type[BaseModel] = SolidResult,
     run_root: Optional[Union[Path, str]] = None,
+    isolate: bool = True,
 ) -> Callable[[Callable[[Any], SolidCase]], SolidCaseFunction]:
-    """Declare a solid case: inputs and outputs as :class:`~neofoam_mechanics.io.Io` models."""
+    """Declare a solid case: inputs and outputs as :class:`~neofoam_mechanics.io.Io` models.
+
+    ``isolate``: each evaluation in a fresh process (default; the case must live in an
+    importable file), else in this process."""
 
     def decorate(build: Callable[[Any], SolidCase]) -> SolidCaseFunction:
         root = Path(run_root).resolve() if run_root is not None else None
-        return SolidCaseFunction(build, inputs, outputs, root)
+        return SolidCaseFunction(build, inputs, outputs, root, isolate)
 
     return decorate
 

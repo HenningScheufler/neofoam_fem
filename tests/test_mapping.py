@@ -28,7 +28,12 @@ def _triangle_surface(n: int, size: float = 1.0) -> SurfaceMesh:
     tris = []
     for i in range(n):
         for j in range(n):
-            a, b, c, d = i * (n + 1) + j, (i + 1) * (n + 1) + j, (i + 1) * (n + 1) + j + 1, i * (n + 1) + j + 1
+            a, b, c, d = (
+                i * (n + 1) + j,
+                (i + 1) * (n + 1) + j,
+                (i + 1) * (n + 1) + j + 1,
+                i * (n + 1) + j + 1,
+            )
             tris += [(a, b, c), (a, c, d)]
     return SurfaceMesh(points, np.array(tris))
 
@@ -76,7 +81,11 @@ def test_projection_onto_quads_and_vectors() -> None:
     s = np.linspace(0, 1, 5)
     x, y = np.meshgrid(s, s, indexing="ij")
     points = np.stack([x.ravel(), y.ravel(), np.zeros(x.size)], axis=1)
-    quads = [(i * 5 + j, (i + 1) * 5 + j, (i + 1) * 5 + j + 1, i * 5 + j + 1) for i in range(4) for j in range(4)]
+    quads = [
+        (i * 5 + j, (i + 1) * 5 + j, (i + 1) * 5 + j + 1, i * 5 + j + 1)
+        for i in range(4)
+        for j in range(4)
+    ]
     surface = SurfaceMesh(points, np.array(quads))
     traction = np.stack([np.ones(len(centres)), -2 * np.ones(len(centres))], axis=1)
 

@@ -16,9 +16,8 @@ from pathlib import Path
 from typing import Optional
 
 import numpy as np
-from mpi4py import MPI
-
 from dolfinx import mesh as dmesh
+from mpi4py import MPI
 
 from neofoam_mechanics.io import Box, GmshFile, Interval, MeshSpec, Rectangle
 
@@ -178,5 +177,3 @@ def step_to_msh(
     finally:
         gmsh.finalize()
     return Path(msh)
-
-
