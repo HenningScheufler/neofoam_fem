@@ -1,0 +1,12 @@
+# The plate of NeoFOAM's flowOverHeatedPlate tutorial (solid/ there: heatConductionNeoN, 100 x 25
+# cells, rho 1, cp 100, k 100) as a neofoam_mechanics SolidCase for the fenicsxSolid region.
+mesh: {type: rectangle, lengths: [1.0, 0.25], origin: [0.0, -0.25], cells: [100, 25], quadrilateral: false}
+material: {k: 100.0, rho: 1.0, cp: 100.0}
+thermal:
+  transient: true
+  degree: 2
+  T_init: 310.0
+  patches:
+    ymin: {type: fixedTemperature, T: 310.0}
+    # the Neumann side: receives the fluid's heat flux, sends the wall temperature
+    ymax: {type: coupledHeatFlux}

@@ -119,7 +119,10 @@ oversubscribed the cores in coupled runs: 2 min 21 s vs 44 s).
 Examples: [flow_over_heated_plate](examples/flow_over_heated_plate) (NeoFOAM's CHT tutorial
 with the plate as `fenicsxSolid` next to the OpenFOAM `incompressibleFluid`: mean fluid wall
 temperature 303.729 K against 303.751 K with NeoFOAM's `heatConductionNeoN` and preCICE's
-303.77 K; plate top within 0.11 K of `heatConductionNeoN`) and
+303.77 K; plate top within 0.11 K of `heatConductionNeoN`), the same case through preCICE,
+[flow_over_heated_plate_precice](examples/flow_over_heated_plate_precice) (fluid and plate as
+two preCICE participants, `type: precice` in `system/coupling.yaml`: 303.729 K, the plate within
+4e-6 K of the native run) and
 [cold_plate_solid](examples/cold_plate_solid) (battery cold plate: standalone, 2D coupled CHT
 with NeoFOAM, one-way CFD → 3D FEM, GEMSEO DOE).
 

@@ -1,0 +1,9 @@
+# The preCICE participant Fluid: a multiRun case of one region, fluid/ (NeoFOAM's
+# incompressibleFluid on OpenFOAM, its own system/controlDict). The times are the native
+# case's; preCICE's time window (0.01 s) caps the step.
+endTime: 1.0
+deltaT: 0.01
+writeControl: timeStep
+writeInterval: 20
+participants:
+  fluid: incompressibleFluid

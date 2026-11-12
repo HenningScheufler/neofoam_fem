@@ -1,0 +1,8 @@
+# The preCICE participant Solid: a multiRun case of one region, solid/ (fenicsxSolid,
+# solid/constant/solid.yaml). The times are the native case's.
+endTime: 1.0
+deltaT: 0.01
+writeControl: timeStep
+writeInterval: 20
+participants:
+  solid: fenicsxSolid

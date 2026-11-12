@@ -1,0 +1,11 @@
+# The plate couples through preCICE (../precice-config.xml) as the participant Solid: its coupled
+# patch ymax (solid/constant/solid.yaml: coupledHeatFlux, the Neumann side) provides Solid-Mesh at
+# its 201 P2 dofs, reads q and writes T. The op solid.precice wraps the solve.
+couplings:
+  - type: precice
+    region: solid
+    participant: Solid
+    config: ../precice-config.xml
+    meshes: {ymax: Solid-Mesh}
+    wraps:
+      solid: {operations: [solve_solid]}

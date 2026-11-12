@@ -1,0 +1,10 @@
+#!/bin/sh
+cd "${0%/*}" || exit                                # Run from this directory
+#------------------------------------------------------------------------------
+
+rm -rf log.* precice-run precice-profiling */precice-profiling solid-fenicsx/solid/results \
+    fluid-neofoam/fluid/0 fluid-neofoam/fluid/constant/polyMesh
+# The time directories the fluid wrote
+find fluid-neofoam/fluid -maxdepth 1 -regex 'fluid-neofoam/fluid/[0-9.e+-]+' -exec rm -rf {} +
+
+#------------------------------------------------------------------------------

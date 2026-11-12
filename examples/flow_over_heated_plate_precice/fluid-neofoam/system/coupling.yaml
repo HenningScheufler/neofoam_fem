@@ -1,0 +1,11 @@
+# The fluid couples through preCICE (../precice-config.xml) as the participant Fluid: its coupled
+# patch interface (fluid/0.orig/T: coupledTemperature, the Dirichlet side) provides Fluid-Mesh,
+# reads T and writes q. The op fluid.precice wraps the PIMPLE loop, as the native loop does.
+couplings:
+  - type: precice
+    region: fluid
+    participant: Fluid
+    config: ../precice-config.xml
+    meshes: {interface: Fluid-Mesh}
+    wraps:
+      fluid: {operations: [inner_loop]}

@@ -1,0 +1,31 @@
+#!/bin/sh
+cd "${0%/*}" || exit                                # Run from this directory
+#------------------------------------------------------------------------------
+# ../flow_over_heated_plate coupled through preCICE instead of NeoFOAM's native loop: the fluid
+# (NeoFOAM incompressibleFluid, OpenFOAM via pybFoam) and the plate (fenicsxSolid, dolfinx) run
+# as the preCICE participants Fluid and Solid, each a multiRun case of one region in a process
+# of its own (fluid-neofoam/, solid-fenicsx/; type: precice in their system/coupling.yaml),
+# coupled by precice-config.xml (serial-implicit, Dirichlet-Neumann, Aitken).
+#
+# Needs neofoam with the preCICE coupling (the extra neofoam[precice]) and pyprecice in this
+# project's pixi environment (pixi run install-precice). OpenFOAM is sourced here.
+./Allclean
+. "$HOME/OpenFOAM/OpenFOAM-v2406/etc/bashrc" || true
+pixi="pixi run --manifest-path $(pwd)/../../pixi.toml"
+export OMP_NUM_THREADS=1
+
+cp -r fluid-neofoam/fluid/0.orig fluid-neofoam/fluid/0
+blockMesh -case fluid-neofoam/fluid > log.blockMesh 2>&1 || exit 1
+
+start=$(date +%s)
+(cd fluid-neofoam && $pixi python -m neofoam_mechanics.solver > ../log.fluid 2>&1) &
+fluid=$!
+(cd solid-fenicsx && $pixi python -m neofoam_mechanics.solver > ../log.solid 2>&1) &
+solid=$!
+wait $fluid; fluid_status=$?
+wait $solid; solid_status=$?
+echo "runtime_s=$(( $(date +%s) - start ))" > log.runtime
+[ $fluid_status -eq 0 ] && [ $solid_status -eq 0 ] || exit 1
+
+[ -f compare.py ] && $pixi python compare.py | tee log.compare
+#------------------------------------------------------------------------------

@@ -57,6 +57,69 @@ nanobind = ">=3.0.1,<3.1"
 # GEMSEO 7 breaks the Discipline API used here (as neofoam_mdao)
 gemseo = ">=6.3,<7"
 
+# preCICE, built from source into ext/ (pixi run install-precice): every conda-forge precice
+# build links PETSc (and MPICH), and preCICE must not bring a PETSc of its own (dolfinx's
+# stays the env's only one). Boost, Eigen, libxml2 and fmt are the env's already; the C++
+# compiler is conda's gcc of the env's libstdc++ (the system g++ cannot link conda's Boost).
+[feature.precice.dependencies]
+gxx = "16.2.*"
+cython = ">=3"
+pkgconfig = "*"
+setuptools-git-versioning = "*"
+wheel = "*"
+
+[feature.precice.activation.env]
+PRECICE_SRC = "$PIXI_PROJECT_ROOT/ext/precice-src"
+PRECICE_PREFIX = "$PIXI_PROJECT_ROOT/ext/precice"
+PRECICE_VERSION = "v3.5.0"
+
+[feature.precice.tasks]
+clone-precice = '''bash -c 'test -d "$PRECICE_SRC" || git clone --depth 1 --branch "$PRECICE_VERSION" \
+  https://github.com/precice/precice.git "$PRECICE_SRC"; \
+  test -d "$PRECICE_SRC/../pyprecice-src" || git clone --depth 1 --branch "$PRECICE_VERSION" \
+  https://github.com/precice/python-bindings.git "$PRECICE_SRC/../pyprecice-src"' '''
+# libprecice with MPI (the env's OpenMPI), without PETSc, Python actions or Fortran, at most 4
+# compile jobs under a 12 GB memory cap; then pyprecice against it (rpath into ext/precice/lib).
+[feature.precice.tasks.install-precice]
+cmd = '''systemd-run --user --scope --quiet -p MemoryMax=12G -p MemorySwapMax=0 \
+  /usr/bin/time -f "install-precice peak_rss_KB=%M wall=%e s" \
+  bash -c 'set -e; \
+  cmake -S "$PRECICE_SRC" -B "$PRECICE_SRC/build" -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$PRECICE_PREFIX" \
+    -DCMAKE_C_COMPILER="$CONDA_PREFIX/bin/x86_64-conda-linux-gnu-gcc" \
+    -DCMAKE_CXX_COMPILER="$CONDA_PREFIX/bin/x86_64-conda-linux-gnu-g++" \
+    -DCMAKE_PREFIX_PATH="$CONDA_PREFIX" -DCMAKE_INSTALL_RPATH="$PRECICE_PREFIX/lib;$CONDA_PREFIX/lib" \
+    -DBUILD_SHARED_LIBS=ON -DBUILD_TESTING=OFF \
+    -DPRECICE_FEATURE_MPI_COMMUNICATION=ON -DPRECICE_FEATURE_PETSC_MAPPING=OFF \
+    -DPRECICE_FEATURE_PYTHON_ACTIONS=OFF -DPRECICE_BINDINGS_FORTRAN=OFF; \
+  cmake --build "$PRECICE_SRC/build" -j4; cmake --install "$PRECICE_SRC/build"; \
+  CC=mpicc CXX=mpicxx PKG_CONFIG_PATH="$PRECICE_PREFIX/lib/pkgconfig" \
+  LDFLAGS="-Wl,-rpath,$PRECICE_PREFIX/lib" \
+  pip install --no-build-isolation --no-deps "$PRECICE_SRC/../pyprecice-src"' '''
+depends-on = ["clone-precice"]
+# neofoam.precice_algorithms (NeoFOAM's NEOFOAM_WITH_PRECICE_ALGORITHMS module: preCICE's IQN-ILS,
+# convergence measures and RBF mappings for native couplings) on its own, without rebuilding
+# NeoFOAM: it compiles $PRECICE_SRC's sources serially (no MPI, no PETSc) in a build dir of its
+# own and installs into the env's neofoam package. PRECICE_ALGORITHMS_SRC overrides the NeoFOAM
+# checkout it builds from (default $NEOFOAM_SRC), e.g. a worktree.
+[feature.precice.tasks.install-precice-algorithms]
+cmd = '''systemd-run --user --scope --quiet -p MemoryMax=12G -p MemorySwapMax=0 \
+  /usr/bin/time -f "install-precice-algorithms peak_rss_KB=%M wall=%e s" \
+  bash -c 'set -e; \
+  src="${PRECICE_ALGORITHMS_SRC:-$NEOFOAM_SRC}/src/bindings/precice_algorithms"; \
+  build="$PIXI_PROJECT_ROOT/ext/build-precice-algorithms"; \
+  site="$(python -c "import neofoam, os; print(os.path.dirname(neofoam.__file__))")"; \
+  cmake -S "$src" -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_CXX_COMPILER="$CONDA_PREFIX/bin/x86_64-conda-linux-gnu-g++" \
+    -DCMAKE_PREFIX_PATH="$CONDA_PREFIX" -DPython_EXECUTABLE="$CONDA_PREFIX/bin/python" \
+    -DPRECICE_SOURCE_DIR="$PRECICE_SRC" -DNEOFOAM_PRECICE_ALGORITHMS_INSTALL_DIR="$site"; \
+  cmake --build "$build" -j4; cmake --install "$build" --component precice_algorithms' '''
+depends-on = ["clone-precice"]
+
+[environments]
+# preCICE is in the default env: the plugin's coupled runs pick their backend per case
+default = ["precice"]
+
 [tasks]
 # Installing the package is what registers its entry points with neofoam.
 install-plugin = 'pip install -e . --no-build-isolation --no-deps'

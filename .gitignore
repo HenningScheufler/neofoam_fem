@@ -26,3 +26,12 @@ examples/flow_over_heated_plate/fluid/[1-9]*/
 examples/flow_over_heated_plate/fluid/0.[0-9]*/
 examples/flow_over_heated_plate/fluid/constant/polyMesh/
 examples/flow_over_heated_plate/solid/results/
+examples/flow_over_heated_plate_precice/log.*
+examples/flow_over_heated_plate_precice/precice-run/
+examples/flow_over_heated_plate_precice/*/precice-profiling/
+examples/flow_over_heated_plate_precice/*/precice-*.log
+examples/flow_over_heated_plate_precice/fluid-neofoam/fluid/0/
+examples/flow_over_heated_plate_precice/fluid-neofoam/fluid/[1-9]*/
+examples/flow_over_heated_plate_precice/fluid-neofoam/fluid/0.[0-9]*/
+examples/flow_over_heated_plate_precice/fluid-neofoam/fluid/constant/polyMesh/
+examples/flow_over_heated_plate_precice/solid-fenicsx/solid/results/
