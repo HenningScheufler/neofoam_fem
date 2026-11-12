@@ -32,8 +32,9 @@ Case files of a region ``<r>`` (``<r>`` is ``.`` for a single-region case)::
     <r>/system/controlDict.yaml    its time control; without it the case's
                                    system/controlDict.yaml (multiRun: also participants)
 
-Results go to ``<r>/results/solid.vtkhdf`` (T, D, von Mises), written by
-:mod:`neofoam_mechanics.vtkhdf`.
+Results go to ``<r>/results/solid.vtkhdf`` (T, D, von Mises): one VTKHDF part per process
+through NeoFOAM's ``neofoam.io.vtkhdf``, or, with a neofoam without it, the local
+:mod:`neofoam_mechanics.vtkhdf` (``solid_<rank>.vtkhdf`` per process in parallel).
 
 NeoFOAM's solver registry only scans ``neofoam.solver.<name>``; the ``neofoam.region_solvers``
 entry point group of this package is resolved by :mod:`neofoam_mechanics.plugin`.
@@ -64,6 +65,7 @@ from neofoam.framework.types import OperationMetadata
 from neofoam.io import YAML, IOStrategy
 from pydantic import ConfigDict
 
+from neofoam_mechanics import iteration_state  # noqa: F401  registers the Function handler
 from neofoam_mechanics.io import CoupledForce, CoupledHeatFlux, CoupledTemperature, SolidCase
 
 __all__ = [
@@ -278,35 +280,44 @@ class SolidModel:
 
     def write(self, time: float) -> None:
         if self._writer is None:
-            self._writer = _VtkHdfOutput(self.region, self.results)
+            self._writer = _VtkHdfOutput(self.region, self.results, self.comm)
+            self.results = self._writer.path  # solid_<rank>.vtkhdf in a parallel fallback
         self._writer.write(time)
 
 
+def _vtkhdf_writer(path: Path, export: Any, comm: Any) -> tuple[Any, Path]:
+    """NeoFOAM's ``VtkHdfWriter`` (one file, one part per process) or, with a neofoam
+    without ``neofoam.io.vtkhdf``, the local :class:`~neofoam_mechanics.vtkhdf.VtkHdfFile`
+    (one file per process, ``solid_<rank>.vtkhdf`` in parallel); and the path it writes."""
+    try:
+        from neofoam.io.vtkhdf import VtkHdfWriter
+    except ImportError:
+        from neofoam_mechanics.vtkhdf import VtkHdfFile
+
+        if comm.size > 1:
+            path = path.with_name(f"{path.stem}_{comm.rank}{path.suffix}")
+        nodes = int(export.offsets()[1]) if len(export.offsets()) > 1 else 1
+        cells = export.connectivity().reshape(-1, nodes)
+        cell_type = int(export.cell_types()[0]) if len(cells) else 0
+        return VtkHdfFile(path, export.points(), cells, cell_type), path
+    return VtkHdfWriter(path, export, comm=comm), path
+
+
 class _VtkHdfOutput:
-    """``T``, ``D`` (components and magnitude) on P1 and the von Mises stress per cell, with
-    :class:`~neofoam_mechanics.vtkhdf.VtkHdfFile` (one mesh, appended steps)."""
+    """``T``, ``D`` (components and magnitude) on P1 and the von Mises stress per cell (this
+    process's cells), through :func:`_vtkhdf_writer`."""
 
-    # dolfinx tensor-product vertex order -> VTK order
-    _PERMUTATION = {4: [0, 1, 3, 2], 8: [0, 1, 3, 2, 4, 5, 7, 6]}
-
-    def __init__(self, region: Any, path: Path) -> None:
+    def __init__(self, region: Any, path: Path, comm: Any) -> None:
         from dolfinx import fem
 
-        from neofoam_mechanics.vtkhdf import VtkHdfFile
+        from neofoam_mechanics.vtk_export import DolfinxMeshExport
 
         msh = region.mesh.mesh
         self.region = region
-        self._V = fem.functionspace(msh, ("Lagrange", 1))
-        cells = self._V.dofmap.list
-        n = cells.shape[1]
-        # VTK cell types: triangle 5, quad 9, tetra 10, hexahedron 12
-        types = {(2, 3): 5, (2, 4): 9, (3, 4): 10, (3, 8): 12}
-        cell_type = types[(msh.topology.dim, n)]
-        if not (msh.topology.dim == 3 and n == 4) and n in self._PERMUTATION:
-            cells = cells[:, self._PERMUTATION[n]]
-        points = np.zeros((len(self._V.tabulate_dof_coordinates()), 3))
-        points[:, : msh.geometry.dim] = self._V.tabulate_dof_coordinates()[:, : msh.geometry.dim]
-        self._file = VtkHdfFile(path, points, cells, cell_type)
+        export = DolfinxMeshExport(msh)
+        self._V = export.V
+        self._n_cells = export.n_cells
+        self._file, self.path = _vtkhdf_writer(path, export, comm)
         self._scalar = fem.Function(self._V)
         if region.mechanical is not None:
             gdim = msh.geometry.dim
@@ -327,7 +338,7 @@ class _VtkHdfOutput:
                 point_data[f"D_{c}"] = D[:, i].copy()
             point_data["D_mag"] = np.linalg.norm(D, axis=1)
             self._dg0.interpolate(mech.von_mises())
-            cell_data["von_mises"] = self._dg0.x.array.copy()
+            cell_data["von_mises"] = self._dg0.x.array[: self._n_cells].copy()
         self._file.write(time, point_data=point_data, cell_data=cell_data)
 
 

@@ -1,4 +1,8 @@
-"""A transient VTKHDF file (``.vtkhdf``, ParaView >= 5.12) of one unstructured mesh: the points
+"""Fallback only: delete this module once the NeoFOAM pin (``NEOFOAM_REF`` in pixi.toml)
+includes ``neofoam.io.vtkhdf``, whose ``VtkHdfWriter`` :mod:`neofoam_mechanics.region` uses
+when it imports (one file, one part per process; this module writes one file per process).
+
+A transient VTKHDF file (``.vtkhdf``, ParaView >= 5.12) of one unstructured mesh: the points
 and cells once, then point and cell data appended per time step.
 
 Every :meth:`VtkHdfFile.write` opens, appends and closes the file, so a run that ends without
