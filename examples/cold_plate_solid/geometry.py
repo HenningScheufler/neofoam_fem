@@ -12,7 +12,8 @@ along x, two battery cells sitting on its top, bolted to the vehicle at four cor
 Patches (3D): ``cell1``, ``cell2`` (cell footprints on the top), ``top`` (rest of the top),
 ``bolts`` (corner pads on the bottom, held down in z, sliding in-plane),
 ``pin_fixed``, ``pin_slide`` (2 mm locating pins in the two pads on y = 0: one fixed in x
-and y, one in y only, so the plate expands freely in its plane), ``bottom``, ``channel`` (all channel walls), ``ends``
+and y, one in y only, so the plate expands freely in its plane), ``bottom``, ``channel``
+(all channel walls), ``ends``
 (x = 0 and x = L faces), ``sides`` (y = 0 and y = W).
 Patches (2D section): ``cells`` (footprints on the top), ``top``, ``interface`` (channel wall),
 ``ends``.

@@ -62,6 +62,12 @@ nanobind = ">=3.0.1,<3.1"
 # GEMSEO 7 breaks the Discipline API used here (as neofoam_mdao)
 gemseo = ">=6.3,<7"
 
+# Lint and type-check tools (the versions of NeoFOAM's .pre-commit-config.yaml where pinned).
+[feature.dev.dependencies]
+ruff = "0.14.2.*"
+mypy = "*"
+pre-commit = "*"
+
 # preCICE, built from source into ext/ (pixi run install-precice): every conda-forge precice
 # build links PETSc (and MPICH), and preCICE must not bring a PETSc of its own (dolfinx's
 # stays the env's only one). Boost, Eigen, libxml2 and fmt are the env's already; the C++
@@ -123,7 +129,7 @@ depends-on = ["clone-precice"]
 
 [environments]
 # preCICE is in the default env: the plugin's coupled runs pick their backend per case
-default = ["precice"]
+default = ["dev", "precice"]
 
 [tasks]
 # Installing the package is what registers its entry points with neofoam.
@@ -133,6 +139,10 @@ install-plugin = 'pip install -e . --no-build-isolation --no-deps'
 test = { cmd = '''bash -c 'source "$FOAM_BASHRC" 2>/dev/null || true; $CAPPED pytest -v' ''', depends-on = ["install-plugin"] }
 test-neofoam = { cmd = '''bash -c 'source "$FOAM_BASHRC" 2>/dev/null || true; $CAPPED pytest -v -m neofoam' ''', depends-on = ["install-plugin"] }
 test-fem = { cmd = "$CAPPED pytest -v -m 'not neofoam'", depends-on = ["install-plugin"] }
+# ruff (config in pyproject.toml) and mypy on src (baseline config in pyproject.toml).
+lint = "ruff check src tests examples && ruff format --check src tests examples"
+format = "ruff format src tests examples && ruff check --fix src tests examples"
+type-check = "mypy"
 # A local clone of NeoFOAM's coupling branch at NEOFOAM_REF in ext/NeoFOAM; the NeoFOAM
 # repository and its worktrees are only read. CMake fetches NeoN at the submodule's commit
 # (1c09d84d1, feat/default-communicator) through CPM.

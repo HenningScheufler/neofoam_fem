@@ -44,9 +44,35 @@ markers = [
 [tool.ruff]
 line-length = 100
 target-version = "py310"
+extend-exclude = ["build/", "ext/", ".pixi/"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["neofoam_mechanics"]
+
+# A non-strict baseline that passes on the current code (pixi run type-check); NeoFOAM uses
+# strict = true, which still reports errors in the existing modules here. The installed
+# neofoam (no py.typed), PyYAML, scipy, gmsh, h5py and the nanobind modules have no stubs:
+# their imports are Any.
+[tool.mypy]
+plugins = ["pydantic.mypy"]
+files = ["src"]
+mypy_path = ["src"]
+python_version = "3.12"
+ignore_missing_imports = true
+warn_redundant_casts = true
+
+# Baseline: the errors these modules had when mypy was added (dolfinx/petsc4py stub
+# mismatches, Optional fields set to None, neofoam's registry patched by attribute).
+# Remove a code here once its errors are fixed.
+[[tool.mypy.overrides]]
+module = [
+  "neofoam_mechanics.io",
+  "neofoam_mechanics.mesh",
+  "neofoam_mechanics.plugin",
+  "neofoam_mechanics.solid",
+  "neofoam_mechanics.solver",
+]
+disable_error_code = ["arg-type", "assignment", "attr-defined", "return-value"]
