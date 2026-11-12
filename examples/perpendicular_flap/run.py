@@ -2,7 +2,8 @@
 
 Writes ``results/probes.csv``, one row per time step after its coupling converged:
 
-- ``tip_x``, ``tip_y``: the flap tip's displacement (the solid's dof at (0, 1));
+- ``tip_x``, ``tip_y``: the flap tip's displacement (the solid's dof at (0, 1), from the
+  process that owns it);
 - ``fluid_tip_x``: the x displacement of the fluid's flap patch points on the flap's top side
   (their mean x; the flap is centred at x = 0): the fluid mesh follows the solid;
 - ``force_x``, ``force_y``: the force on the flap, the traction the fluid sends summed over its
@@ -69,15 +70,23 @@ class FlapProbe(ExecutionObserver):
             row = self._row(float(ctx.time.value))
             if ctx.region == "solid":
                 self._solid_time = float(ctx.time.value)
-                row["tip_x"], row["tip_y"] = self._tip(ctx)
+                tip = self._tip(ctx)
+                if tip is not None:  # the process that owns the tip's dof
+                    row["tip_x"], row["tip_y"] = tip
             elif ctx.region == "fluid":
                 row.update(self._fluid_state(ctx))
 
-    def _tip(self, ctx: Any) -> tuple[float, float]:
+    def _tip(self, ctx: Any) -> tuple[float, float] | None:
+        """The tip's displacement on the process that owns its dof, else ``None``."""
         mech = ctx.models["solid"].region.mechanical
         if self._tip_dof is None:
-            x = mech.V.tabulate_dof_coordinates()[:, :2]
-            self._tip_dof = int(np.argmin(np.linalg.norm(x - TIP, axis=1)))
+            owned = mech.V.dofmap.index_map.size_local
+            x = mech.V.tabulate_dof_coordinates()[:owned, :2]
+            distance = np.linalg.norm(x - TIP, axis=1)
+            nearest = int(np.argmin(distance)) if owned else -1
+            self._tip_dof = nearest if owned and distance[nearest] < 1e-9 else -1
+        if self._tip_dof < 0:
+            return None
         u = mech.u.x.array.reshape(-1, mech.gdim)[self._tip_dof]
         return float(u[0]), float(u[1])
 

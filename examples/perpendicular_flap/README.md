@@ -132,6 +132,29 @@ merged in every pass. The differences stem from the decomposed pressure solve
 (processor-local DIC, solved to the same tolerance): they grow over the 5 s and stay below
 0.12 % of the tip's maximum, far below the coupling's convergence of 5e-3 on `D`.
 
+## The flap on several processes too
+
+`PARALLEL=<n> SOLID_PARALLEL=<m> ./Allrun` also puts the flap on m processes (`processes: m`;
+mpirun on n + m). dolfinx partitions the flap's mesh over the region's communicator (multiRun's
+split of the world, not `MPI_COMM_WORLD`); each process sends the flap-patch dofs it owns, no
+ghost, so no point reaches the fluid twice (NeoFOAM's coordinate dedup finds nothing to
+merge). The fluid's root gets the solid root's gathered patch. Each process writes its own
+part of `solid/results/solid.vtkhdf`; `run.py` takes the tip from the process that owns it.
+
+| 5 s | serial | `PARALLEL=2 SOLID_PARALLEL=2` |
+|---|---|---|
+| tip x at 0.75 s [m] | 0.194697 | 0.194705 |
+| period (peaks and troughs) [s] | 1.6206 | 1.6206 |
+| coupling passes per step | 2.93 | 2.93 |
+| fluid mesh's flap top vs solid tip [m] | 5.37e-6 | 5.37e-6 |
+| max \|tip x - serial\| over 5 s [m] | | 1.6e-4 (at 4.61 s) |
+| wall [s] | 53.5 | 54.6 |
+
+The results are those of `PARALLEL=2` (the solid's partition changes nothing visible; the
+differences come from the fluid's decomposed pressure solve). The flap (4 x 26 P2 cells) is
+too small to gain from two processes: the run takes as long as the serial one, longer than
+`PARALLEL=2` alone (47.5 s).
+
 ## Deviations from preCICE's case
 
 The same as `feat/fsi`'s:

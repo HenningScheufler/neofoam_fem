@@ -13,6 +13,7 @@ cd "${0%/*}" || exit                                # Run from this directory
 # END_TIME=<s> runs a shorter case (default: system/controlDict.yaml's 5 s; the file is put back).
 # PARALLEL=<n> decomposes the fluid into n parts (fluid/system/decomposeParDict, scotch) and
 # runs multiRun under mpirun on n + 1 processes: the fluid on n, the flap on one.
+# SOLID_PARALLEL=<m> (with PARALLEL) puts the flap on m processes (dolfinx partitions it).
 ./Allclean
 . "$HOME/OpenFOAM/OpenFOAM-v2406/etc/bashrc" || true
 pixi="pixi run --manifest-path ../../pixi.toml"
@@ -32,8 +33,8 @@ if [ -n "$PARALLEL" ]; then
     decomposePar -case fluid -decomposeParDict system/decomposeParDict.parallel \
         > log.decomposePar 2>&1 || exit 1
     sed -i -e "s/^  fluid: .*/  fluid: {solver: incompressibleFluid, processes: $PARALLEL}/" \
-        -e "s/^  solid: .*/  solid: {solver: fenicsxSolid, processes: 1}/" system/controlDict.yaml
-    launch="mpirun -np $((PARALLEL + 1))"
+        -e "s/^  solid: .*/  solid: {solver: fenicsxSolid, processes: ${SOLID_PARALLEL:-1}}/" system/controlDict.yaml
+    launch="mpirun -np $((PARALLEL + ${SOLID_PARALLEL:-1}))"
 fi
 
 # multiRun (run.py probes the flap tip and the coupling iterations every time step into
