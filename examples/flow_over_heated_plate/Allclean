@@ -2,8 +2,8 @@
 cd "${0%/*}" || exit                                # Run from this directory
 #------------------------------------------------------------------------------
 
-rm -rf results log.* system/controlDict constant/fluid/polyMesh
-# The time directories the run wrote
-find . -maxdepth 1 -regex '\./[0-9.e+-]+' ! -name 0 -exec rm -rf {} +
+rm -rf log.* solid/results fluid/0 fluid/constant/polyMesh
+# The time directories the fluid wrote
+find fluid -maxdepth 1 -regex 'fluid/[0-9.e+-]+' -exec rm -rf {} +
 
 #------------------------------------------------------------------------------

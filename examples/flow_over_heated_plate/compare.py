@@ -1,6 +1,7 @@
 """Compare the plate's top temperature at t = 1 s: fenicsxSolid (this case) against NeoFOAM's
-own heatConduction plate (the unchanged tutorial, run once into reference/) and the mean wall
-temperature of preCICE's reference result (303.77 K, from the tutorial's README).
+own heatConductionNeoN plate (the unchanged tutorial, run once into reference/), and the
+fluid's mean wall temperature of both against preCICE's reference result (303.77 K, from the
+tutorial's README).
 
 Run by ./Allrun (OpenFOAM sourced, neofoam installed)."""
 
@@ -12,14 +13,16 @@ from pathlib import Path
 
 import h5py
 import numpy as np
+from foamlib import FoamFieldFile
 
 HERE = Path(__file__).resolve().parent
 REFERENCE = HERE / "reference"
 PRECICE_MEAN_WALL_T = 303.77
+END = "1"
 
 
-def top_temperature(path: Path) -> tuple[np.ndarray, np.ndarray]:
-    """x and T (last step) of the points on y = 0, sorted by x."""
+def solid_top(path: Path) -> tuple[np.ndarray, np.ndarray]:
+    """x and T (last step) of the fenicsxSolid points on y = 0, sorted by x."""
     with h5py.File(path) as f:
         root = f["VTKHDF"]
         points = root["Points"][:]
@@ -31,41 +34,56 @@ def top_temperature(path: Path) -> tuple[np.ndarray, np.ndarray]:
     return points[top, 0][order], T[top][order]
 
 
-def run_reference(fluid: str) -> Path:
-    result = REFERENCE / "results/solid/T.vtkhdf"
-    if result.exists():
-        return result
+def patch_values(path: Path, patch: str) -> np.ndarray:
+    """The values of ``patch`` in the OpenFOAM field file ``path``."""
+    value = FoamFieldFile(path).boundary_field[patch].value
+    return np.atleast_1d(np.asarray(value, dtype=float))
+
+
+def run_reference() -> Path:
+    """NeoFOAM's tutorial, unchanged, in reference/ (once)."""
+    if (REFERENCE / "solid" / END / "T").exists():
+        return REFERENCE
     shutil.rmtree(REFERENCE, ignore_errors=True)
     shutil.copytree(Path(os.environ["NEOFOAM_SRC"]) / "tutorials/flowOverHeatedPlate", REFERENCE)
-    control = REFERENCE / "system/controlDict.yaml"
-    control.write_text(control.read_text().replace("fluid: incompressibleFluidNeoN", f"fluid: {fluid}"))
-    py = [sys.executable, "-c", "from pathlib import Path; from neofoam.solver.heatConductionNeoN"
-          ".configs import write_foam_control_dict; write_foam_control_dict(Path('.'))"]
-    subprocess.run(py, cwd=REFERENCE, check=True)
     with open(REFERENCE / "log.blockMesh", "w") as log:
-        subprocess.run(["blockMesh", "-region", "fluid"], cwd=REFERENCE, stdout=log, check=True)
+        for region in ("fluid", "solid"):
+            shutil.rmtree(REFERENCE / region / "0", ignore_errors=True)
+            shutil.copytree(REFERENCE / region / "0.orig", REFERENCE / region / "0")
+            subprocess.run(["blockMesh", "-case", region], cwd=REFERENCE, stdout=log, check=True)
     with open(REFERENCE / "log.multiRun", "w") as log:
-        subprocess.run([sys.executable, "-m", "neofoam.solver.multiRun"], cwd=REFERENCE,
-                       stdout=log, stderr=subprocess.STDOUT, check=True)
-    return result
+        subprocess.run(
+            [sys.executable, "-m", "neofoam.solver.multiRun"],
+            cwd=REFERENCE,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            check=True,
+        )
+    return REFERENCE
 
 
 def main() -> None:
-    fluid = next(
-        line.split(":")[1].strip()
-        for line in (HERE / "system/controlDict.yaml").read_text().splitlines()
-        if line.strip().startswith("fluid:")
+    reference = run_reference()
+    x, T = solid_top(HERE / "solid/results/solid.vtkhdf")
+    T_ref = patch_values(reference / "solid" / END / "T", "top")
+    x_ref = (np.arange(len(T_ref)) + 0.5) / len(T_ref)  # the plate's 100 faces along x
+    diff = np.interp(x_ref, x, T) - T_ref
+    print(
+        f"plate top at t = {END} s: fenicsxSolid {len(x)} points, "
+        f"heatConductionNeoN {len(T_ref)} faces"
     )
-    x, T = top_temperature(HERE / "results/solid/solid.vtkhdf")
-    x_ref, T_ref = top_temperature(run_reference(fluid))
-    diff = T - np.interp(x, x_ref, T_ref)
-    print(f"fluid region: {fluid}; plate top at t = 1 s, {len(x)} points")
-    print(f"fenicsxSolid vs NeoFOAM heatConduction: max |dT| = {np.max(np.abs(diff)):.3e} K, "
-          f"RMS = {np.sqrt(np.mean(diff**2)):.3e} K")
+    print(
+        f"fenicsxSolid vs heatConductionNeoN: max |dT| = {np.max(np.abs(diff)):.3e} K, "
+        f"RMS = {np.sqrt(np.mean(diff**2)):.3e} K"
+    )
     mean = np.trapezoid(T, x) / (x[-1] - x[0])
-    mean_ref = np.trapezoid(T_ref, x_ref) / (x_ref[-1] - x_ref[0])
-    print(f"mean wall T: fenicsxSolid {mean:.3f} K, heatConduction {mean_ref:.3f} K, "
-          f"preCICE reference {PRECICE_MEAN_WALL_T} K")
+    print(f"mean plate top T: fenicsxSolid {mean:.3f} K, heatConductionNeoN {T_ref.mean():.3f} K")
+    fluid = patch_values(HERE / "fluid" / END / "T", "interface").mean()
+    fluid_ref = patch_values(reference / "fluid" / END / "T", "interface").mean()
+    print(
+        f"mean fluid wall T: with fenicsxSolid {fluid:.3f} K, with heatConductionNeoN "
+        f"{fluid_ref:.3f} K, preCICE reference {PRECICE_MEAN_WALL_T} K"
+    )
 
 
 if __name__ == "__main__":

@@ -3,7 +3,8 @@
 region solvers of external packages.
 
 NeoFOAM's ``neofoam.framework.solver.registry.resolve_solver`` (which ``multiRun`` uses for
-``regionSolvers`` in ``system/controlDict.yaml``) only imports ``neofoam.solver.<name>``.
+``participants`` in ``system/controlDict.yaml``, on threads and under ``mpirun``) only imports
+``neofoam.solver.<name>``.
 :func:`install` wraps it so that a name it does not know is looked up in the
 ``neofoam.region_solvers`` entry point group (``name = "module:SolverSpec"``); built-in names
 keep precedence. ``docs/neofoam-region-solvers.patch`` is the same change for NeoFOAM itself.

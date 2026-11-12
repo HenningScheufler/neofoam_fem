@@ -7,7 +7,8 @@
     neofoam-mechanics step-to-msh plate.step plate.msh --size 2 --scale 1e-3 \\
         --patch top:-inf,inf,-inf,inf,7.9,inf               # surfaces by centre bounding box
 
-``region``/``multirun`` need neofoam (``pixi run install-neofoam``); with NeoFOAM's
+``region``/``multirun`` need neofoam (``pixi run install-neofoam``, NeoFOAM's
+``coupling/9-heated-plate``); with NeoFOAM's
 ``feat/plugin-entry-points`` they are also ``neofoam solver fenicsxSolid`` /
 ``neofoam solver multiRunMechanics``.
 """
@@ -68,9 +69,10 @@ def main(argv: list[str] | None = None) -> None:
     if argv and argv[0] in ("region", "multirun"):
         from neofoam_mechanics import solver
 
-        run = solver.run if argv[0] == "region" else solver.run_multi_region
-        run(["neofoam-mechanics", *argv[1:]])
-        return
+        if argv[0] == "region":
+            solver.run(["neofoam-mechanics", *argv[1:]])
+            return
+        solver.main(["neofoam-mechanics", *argv[1:]])
     args = parser.parse_args(argv)
     if args.command == "solve":
         _solve(args)

@@ -14,7 +14,7 @@ pixi run cold-plate     # all steps, each under a 6 GB memory cap (peak RSS prin
 |---|---|---|
 | `geometry.py` | gmsh/OCC: 3D plate (59 k tets; patches cell1, cell2, top, bolts, pin_fixed, pin_slide, bottom, channel, ends, sides), 2D section | – |
 | `run_standalone.py` | 3D FEM, channel `h` from a laminar correlation (Nu = 4.12, h = 464 W/m²K) | 0.76 GB |
-| `run_coupled.py` | **coupled 2D CHT in NeoFOAM's multiRun**: channel (NeoN `incompressibleFluidNeoN` + energy, 120 × 20 cells) under the plate section (`fenicsxSolid`), Robin-Robin `coupledConduction`, IQN-ILS; 500 steps, 1 s | 0.46 GB |
+| `run_coupled.py` | **coupled 2D CHT in NeoFOAM's multiRun** (`coupling/9-heated-plate`): channel (`incompressibleFluid` on OpenFOAM, energy equation through Boussinesq with `beta 0`, 120 × 20 cells) under the plate section (`fenicsxSolid`, pseudo-transient), Dirichlet-Neumann (`coupledTemperature` / `coupledHeatFlux`), Aitken; 500 steps, 1 s | 0.46 GB |
 | `run_one_way.py` | CFD → 3D FEM: `h(x)` from the coupled run on the channel walls of the 3D plate | 0.77 GB |
 | `study.py` | GEMSEO DOE (9 samples, each in a fresh process) over cell power and `h` | 0.75 GB per sample |
 
@@ -27,14 +27,18 @@ Mechanical: P2 tets, CG + GAMG.
 
 | | correlation h | CFD h (one-way) |
 |---|---|---|
-| channel h | 464 W/m²K (developed) | 1080–5806, mean 1899 W/m²K (developing flow) |
-| **max temperature** | **346.1 K** (73.0 °C) | **314.9 K** (41.7 °C) |
-| **max von Mises** (at the fixed pin: singular) | 132.5 MPa | 39.6 MPa |
+| channel h | 464 W/m²K (developed) | 1109–5803, mean 1918 W/m²K (developing flow) |
+| **max temperature** | **346.1 K** (73.0 °C) | **314.8 K** (41.7 °C) |
+| **max von Mises** (at the fixed pin: singular) | 132.5 MPa | 39.4 MPa |
 | max von Mises away from the supports | 2.8 MPa | 4.3 MPa |
 | coolant outlet / heat to coolant | 300.40 K / 120.0 W | 300.40 K / 120.0 W |
 
-The coupled run (28 s, 2.0 coupling iterations per step on average, max 3) conserves the
-energy (2000.0 W per m depth in, 2000.0 W out through the interface) and gives
+The coupled run (82 s, 7.6 coupling iterations per step on average, max 11) takes 1997.3 W per
+m depth out through the interface for the 2000.0 W in: nearest-neighbour mapping between the
+fluid's faces and the plate's dofs does not conserve heat (0.13 %; NeoFOAM's own tutorial
+reports 0.21 %). The plate's heat capacity is scaled down (`CP_PLATE`) so that it reaches its
+steady state within the 1 s of flow: as the Neumann side, with no other temperature
+condition, a steady plate would be singular. It gives
 `h(x) = q(x) / (T_wall - T_b)` falling from 5.8 kW/m²K at the inlet to ~1.2 kW/m²K: the
 thermal entrance length (0.05 Re Pr D_h ≈ 2 m) is far longer than the plate, so the developed
 correlation underestimates `h` four-fold and overestimates the plate temperature by 31 K.
@@ -54,5 +58,6 @@ von Mises away from the supports 1.9–10.3 MPa.
   `h(x)` for the ceiling; it is applied to all channel walls of the 3D plate.
 * `T_b(x)` assumes the cells' heat reaches the coolant below the footprint (exact at the
   outlet; the energy balance closes to 1e-12).
-* A fully coupled 3D CHT run needs a 3D NeoFOAM fluid region sending 3D coordinates (the
-  stack's fluids send x-y).
+* A fully coupled 3D CHT run needs a 3D fluid region and the solid's 3D channel patch in one
+  exchange; the coupling itself is dimension-agnostic (points are padded to 3D), it was not
+  run here.

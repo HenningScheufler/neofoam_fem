@@ -39,7 +39,7 @@ def test_region_solver_entry_point_resolves_through_the_neofoam_registry() -> No
     plugin.install()
     assert registry.resolve_solver("fenicsxSolid") is fenicsxSolid
     assert "fenicsxSolid" in registry.list_solver_names()
-    assert registry.resolve_solver("heatConduction").name == "heatConduction"
+    assert registry.resolve_solver("heatConductionNeoN").name == "heatConductionNeoN"
     with pytest.raises(ValueError):
         registry.resolve_solver("noSuchSolver")
 

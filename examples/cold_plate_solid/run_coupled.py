@@ -1,20 +1,24 @@
 """Coupled run (conjugate heat transfer) of a 2D section of the cold plate in NeoFOAM's
-multiRun: the coolant channel (NeoN ``incompressibleFluidNeoN``, laminar, with its energy
-equation) under the plate above it (neofoam_mechanics ``fenicsxSolid``, steady conduction),
-coupled through ``coupledConduction`` (Robin-Robin, nearest-neighbour, IQN-ILS).
+multiRun (``coupling/9-heated-plate``): the coolant channel (NeoFOAM ``incompressibleFluid`` on
+OpenFOAM, laminar, its energy equation through the Boussinesq model with ``beta 0``) under the
+plate above it (neofoam_mechanics ``fenicsxSolid``), coupled Dirichlet-Neumann (the fluid's
+``coupledTemperature`` against the plate's ``coupledHeatFlux``; nearest-neighbour, Aitken).
+
+The plate steps pseudo-transiently: its heat capacity is scaled down (``CP_PLATE``) so that it
+settles within the run (a steady plate whose only temperature condition is the coupled heat
+flux would be singular); the steady state does not depend on it.
 
 From the coupled interface it derives the CFD heat transfer coefficient along the channel,
 ``h(x) = q(x) / (T_wall(x) - T_b(x))`` with the bulk temperature from the coolant's energy
 balance, and writes it to ``results/cfd_interface.json`` for ``run_one_way.py`` (CFD -> 3D FEM).
 
-    source $HOME/OpenFOAM/OpenFOAM-v2406/etc/bashrc      # blockMesh
+    source $HOME/OpenFOAM/OpenFOAM-v2406/etc/bashrc      # blockMesh, pybFoam
     pixi run python run_coupled.py                        # ~ minutes; case in runs/coupled
 """
 
 import json
 import shutil
 import subprocess
-import sys
 import time
 from pathlib import Path
 
@@ -47,15 +51,20 @@ def yaml_file(path: Path, data: object) -> None:
     path.write_text(yaml.safe_dump(data, sort_keys=False))
 
 
+# the plate's pseudo-transient heat capacity [J/(kg K)] (aluminium: 896): time constant ~10 ms
+CP_PLATE = 1.0
+
+
 def setup(
     design: PlateDesign, nx: int = 120, ny: int = 20, end: float = 1.0, dt: float = 2e-3
 ) -> Path:
     g = GEOMETRY
     shutil.rmtree(CASE, ignore_errors=True)
     shutil.copytree(TEMPLATE, CASE)
+    fluid = CASE / "fluid"
     L, H = g.L, g.H_c
     foam(
-        CASE / "system/fluid/blockMeshDict",
+        fluid / "system/blockMeshDict",
         "dictionary",
         f"""
 vertices
@@ -74,9 +83,20 @@ boundary
 );
 """,
     )
+    write_interval = int(round(end / dt / 2))
+    foam(
+        fluid / "system/controlDict",
+        "dictionary",
+        f"""
+application incompressibleFluid; startFrom startTime; startTime 0; stopAt endTime;
+endTime {end}; deltaT {dt}; writeControl timeStep; writeInterval {write_interval};
+writeFormat ascii; writePrecision 10; timeFormat general; timePrecision 6;
+runTimeModifiable false; adjustTimeStep no;
+""",
+    )
     U, T_in = design.U, design.T_in
     foam(
-        CASE / "0/fluid/U",
+        fluid / "0/U",
         "volVectorField",
         f"""
 dimensions [0 1 -1 0 0 0 0];
@@ -90,8 +110,19 @@ boundaryField
 }}
 """,
     )
+    for name in ("p", "alphat"):
+        dimensions = "[0 2 -2 0 0 0 0]" if name == "p" else "[0 2 -1 0 0 0 0]"
+        foam(
+            fluid / f"0/{name}",
+            "volScalarField",
+            f"""
+dimensions {dimensions};
+internalField uniform 0;
+boundaryField {{ ".*" {{ type calculated; value uniform 0; }} frontAndBack {{ type empty; }} }}
+""",
+        )
     foam(
-        CASE / "0/fluid/p",
+        fluid / "0/p_rgh",
         "volScalarField",
         """
 dimensions [0 2 -2 0 0 0 0];
@@ -99,13 +130,13 @@ internalField uniform 0;
 boundaryField
 {
     outlet { type fixedValue; value uniform 0; }
-    "(inlet|interface|bottom)" { type zeroGradient; }
+    "(inlet|interface|bottom)" { type fixedFluxPressure; value uniform 0; }
     frontAndBack { type empty; }
 }
 """,
     )
     foam(
-        CASE / "0/fluid/T",
+        fluid / "0/T",
         "volScalarField",
         f"""
 dimensions [0 0 0 1 0 0 0];
@@ -113,34 +144,41 @@ internalField uniform {T_in};
 boundaryField
 {{
     inlet {{ type fixedValue; value uniform {T_in}; }}
-    interface {{ type coupledConduction; value uniform {T_in}; }}
+    // the Dirichlet side: takes the plate's wall temperature, sends the heat flux
+    interface {{ type fixedValue; coupled coupledTemperature; value uniform {T_in}; }}
     "(outlet|bottom)" {{ type zeroGradient; }}
     frontAndBack {{ type empty; }}
 }}
 """,
     )
+    # kinematic, with the energy equation of the Boussinesq model (no buoyancy: beta 0);
+    # rho and cp turn the coupled patch's heat flux into W/m^2
     foam(
-        CASE / "constant/fluid/transportProperties",
+        fluid / "constant/transportProperties",
         "dictionary",
-        f"transportModel Newtonian;\nnu [0 2 -1 0 0 0 0] {NU};\n",
+        f"transportModel Newtonian;\nnu {NU};\nbeta 0;\nTRef {T_in};\n"
+        f"Pr {NU * RHO * CP / K_WATER};\nPrt 0.85;\nrho {RHO};\ncp {CP};\n",
     )
     foam(
-        CASE / "constant/fluid/thermalProperties",
-        "dictionary",
-        f"rho {RHO};\ncp {CP};\nk {K_WATER};\nheatSource 0;\n",
+        fluid / "constant/g",
+        "uniformDimensionedVectorField",
+        "dimensions [0 1 -2 0 0 0 0];\nvalue (0 0 0);\n",
     )
-    make_section(CASE / "constant/plate/section.msh", g)
+    plate = CASE / "plate"
+    make_section(plate / "constant/section.msh", g)
     yaml_file(
-        CASE / "constant/plate/solid.yaml",
+        plate / "constant/solid.yaml",
         {
-            "mesh": {"type": "gmsh", "path": "constant/plate/section.msh", "gdim": 2},
-            "material": {},  # aluminium
+            "mesh": {"type": "gmsh", "path": "constant/section.msh", "gdim": 2},
+            "material": {"cp": CP_PLATE},  # aluminium, pseudo-transient
             "thermal": {
+                "transient": True,
+                "T_init": T_in,
                 "patches": {
                     "cells": {"type": "heatFlux", "q": heat_flux(design)},
-                    # until the first exchange: the correlation's h and the inlet temperature
-                    "interface": {"type": "coupledConduction", "h": 500.0, "T_inf": T_in},
-                }
+                    # the Neumann side: takes the coolant's heat flux, sends its wall T
+                    "interface": {"type": "coupledHeatFlux"},
+                },
             },
         },
     )
@@ -150,52 +188,67 @@ boundaryField
             "endTime": end,
             "deltaT": dt,
             "writeControl": "timeStep",
-            "writeInterval": int(round(end / dt / 2)),
-            "writePrecision": 10,
-            "regionSolvers": {"fluid": "incompressibleFluidNeoN", "plate": "fenicsxSolid"},
+            "writeInterval": write_interval,
+            "participants": {"fluid": "incompressibleFluid", "plate": "fenicsxSolid"},
         },
     )
     yaml_file(
-        CASE / "system/regionCoupling.yaml",
+        CASE / "system/coupling.yaml",
         {
-            "interface": {"fluid": {"patch": "interface"}, "plate": {"patch": "interface"}},
-            "scheme": "serial",
-            "mapping": {"type": "nearest-neighbor"},
-            "acceleration": {
-                "type": "IQN-ILS",
-                "initialRelaxation": 0.5,
-                "maxUsedIterations": 20,
-                "timeWindowsReused": 5,
-            },
-            "convergence": [{"type": "relative", "data": "T", "limit": 1e-6}],
-            "maxIterations": 30,
+            "exchanges": [
+                {
+                    "name": "interface",
+                    "ports": {"fluid": "interface", "plate": "interface"},
+                    "mapping": "nearest-neighbor",
+                }
+            ],
+            "couplings": [
+                {
+                    "name": "cht",
+                    "scheme": "serial",
+                    "maxIterations": 30,
+                    "exchanges": [
+                        {"name": "interface", "acceleration": {"type": "aitken", "relaxation": 0.5}}
+                    ],
+                    "convergence": [
+                        {"type": "relative", "data": "T", "limit": 1e-6},
+                        {"type": "relative", "data": "q", "limit": 1e-5},
+                    ],
+                    "wraps": {
+                        "fluid": {"operations": ["inner_loop"]},
+                        "plate": {"operations": ["solve_solid"]},
+                    },
+                }
+            ],
         },
     )
-    subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            "from pathlib import Path; from neofoam.solver."
-            "heatConductionNeoN.configs import write_foam_control_dict; "
-            "write_foam_control_dict(Path('.'))",
-        ],
-        cwd=CASE,
-        check=True,
-    )
     with open(CASE / "log.blockMesh", "w") as log:
-        subprocess.run(["blockMesh", "-region", "fluid"], cwd=CASE, stdout=log, check=True)
+        subprocess.run(["blockMesh", "-case", "fluid"], cwd=CASE, stdout=log, check=True)
     return CASE
 
 
 def main() -> None:
+    from neofoam.framework.execution_observer import ExecutionObserver, observe
+
     from neofoam_mechanics.solver import run_multi_region
+
+    class Iterations(ExecutionObserver):
+        """The coupling iterations of every time step."""
+
+        def __init__(self) -> None:
+            self.counts: list[int] = []
+
+        def coupling_finished(self, coupling: object, outcome: object) -> None:
+            self.counts.append(outcome.iterations)  # type: ignore[attr-defined]
 
     design = PlateDesign()
     setup(design)
+    recorded = Iterations()
     t0 = time.perf_counter()
-    ctx = run_multi_region(["neofoam-mechanics", "-case", str(CASE)])
+    with observe(recorded):
+        regions = run_multi_region(["neofoam-mechanics", "-case", str(CASE)])
     seconds = time.perf_counter() - t0
-    plate = ctx.models["regions"]["plate"][1].models["solid"].region
+    plate = regions["plate"].models["solid"].region
     side = plate.thermal_interface("interface")
     order = np.argsort(side.coordinates()[:, 0])
     x = side.coordinates()[order, 0]
@@ -206,7 +259,7 @@ def main() -> None:
     Q = np.concatenate([[0.0], np.cumsum(0.5 * (q[1:] + q[:-1]) * np.diff(x))])
     T_b = design.T_in + Q / m_dot_cp
     h = q / np.maximum(T_wall - T_b, 1e-3)
-    iterations = ctx.models["coupling"].iterations
+    iterations = recorded.counts
     summary = {
         "design": design.model_dump(),
         "seconds": seconds,
@@ -242,4 +295,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    from neofoam_mechanics.solver import exit_now
+
     main()
+    exit_now(0)  # OpenFOAM finalizes MPI before dolfinx lets go of it (see exit_now)

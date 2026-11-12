@@ -33,6 +33,8 @@ __all__ = [
     "Convection",
     "CoupledConduction",
     "CoupledForce",
+    "CoupledHeatFlux",
+    "CoupledTemperature",
     "Displacement",
     "Fixed",
     "FixedComponents",
@@ -172,18 +174,46 @@ class Convection(Io):
 
 
 class CoupledConduction(Io):
-    """A conjugate-heat-transfer interface, NeoFOAM's ``coupledConduction`` (Robin on both
-    sides): ``q = h_p (T_sink_p - T)`` with the partner's per-vertex heat transfer coefficient
-    ``h_p`` and sink temperature ``T_sink_p``, received every coupling iteration.
-    ``h``/``T_inf`` hold until the first exchange (``h = 0``: adiabatic)."""
+    """A Robin condition with per-vertex data, ``q = h_p (T_sink_p - T)``, set from outside
+    through :meth:`~neofoam_mechanics.solid.SolidRegion.thermal_interface` (e.g. a heat
+    transfer coefficient mapped from a CFD result). ``h``/``T_inf`` hold until data is set
+    (``h = 0``: adiabatic). Not a NeoFOAM coupled port: in a multiRun case use
+    ``coupledHeatFlux`` or ``coupledTemperature``."""
 
     type: Literal["coupledConduction"] = "coupledConduction"
     h: float = Var(0.0, 0.0, 1e8, "W/(m^2 K)", "initial heat transfer coefficient")
     T_inf: float = Var(293.15, 0.0, 5000.0, "K", "initial neighbour temperature")
 
 
+class CoupledHeatFlux(Io):
+    """The Neumann side of a conjugate-heat-transfer interface (NeoFOAM's ``coupledHeatFlux``):
+    it receives the partner's heat flux per area every coupling iteration and sends its wall
+    temperature at the patch dofs. ``q`` (into the solid) holds until the first exchange."""
+
+    type: Literal["coupledHeatFlux"] = "coupledHeatFlux"
+    q: float = Var(0.0, -1e9, 1e9, "W/m^2", "initial heat flux into the solid")
+
+
+class CoupledTemperature(Io):
+    """The Dirichlet side of a conjugate-heat-transfer interface (NeoFOAM's
+    ``coupledTemperature``): it receives the partner's wall temperature every coupling
+    iteration and sends the heat flux per area into the solid at the patch dofs. ``T`` holds
+    until the first exchange (``None``: the initial temperature)."""
+
+    type: Literal["coupledTemperature"] = "coupledTemperature"
+    T: Optional[float] = Var(None, 0.0, 5000.0, "K", "initial wall temperature")
+
+
 ThermalBC = Annotated[
-    Union[FixedTemperature, HeatFlux, Convection, CoupledConduction], Field(discriminator="type")
+    Union[
+        FixedTemperature,
+        HeatFlux,
+        Convection,
+        CoupledConduction,
+        CoupledHeatFlux,
+        CoupledTemperature,
+    ],
+    Field(discriminator="type"),
 ]
 
 
@@ -220,9 +250,9 @@ class Pressure(Io):
 
 
 class CoupledForce(Io):
-    """A fluid-structure interface, NeoFOAM's ``coupledForce``: a per-vertex traction (force
-    per area) received from the fluid every coupling iteration; the solid sends its
-    displacement. ``p`` (a pressure) holds until the first exchange."""
+    """A fluid-structure interface: a traction (force per area, on the solid) per patch dof
+    received every coupling iteration; the solid sends its displacement there. ``p`` (a
+    pressure) holds until the first exchange."""
 
     type: Literal["coupledForce"] = "coupledForce"
     p: float = Var(0.0, -1e10, 1e10, "Pa", "initial pressure")
@@ -287,8 +317,8 @@ MeshSpec = Annotated[Union[Interval, Rectangle, Box, GmshFile], Field(discrimina
 class ThermalSettings(Io):
     """Heat conduction ``rho cp dT/dt = div(k grad T) + Q`` (backward Euler), or steady.
 
-    ``end_time``/``dt`` drive a standalone transient run; in a coupled NeoFOAM case the
-    shared time loop gives the step instead."""
+    ``end_time``/``dt`` drive a standalone transient run; as a NeoFOAM region the time loop of
+    its controlDict (agreed with the coupled regions) gives the step instead."""
 
     patches: dict[str, ThermalBC] = Field(default_factory=dict)
     source: float = Var(0.0, -1e12, 1e12, "W/m^3", "volumetric heat source")

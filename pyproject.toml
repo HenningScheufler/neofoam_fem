@@ -20,7 +20,7 @@ mechanics = "neofoam_mechanics.plugin"
 fenicsxSolid = "neofoam_mechanics.solver:run"
 multiRunMechanics = "neofoam_mechanics.solver:run_multi_region"
 
-# Region solvers (neofoam SolverSpec objects) for `regionSolvers` in system/controlDict.yaml
+# Region solvers (neofoam SolverSpec objects) for `participants` in system/controlDict.yaml
 # of a NeoFOAM multiRun case. NeoFOAM's registry only scans neofoam.solver.<name>; this
 # group is resolved by neofoam_mechanics.plugin (see README).
 [project.entry-points."neofoam.region_solvers"]
@@ -36,7 +36,7 @@ where = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = [
-    "neofoam: needs neofoam built from the multiphysics branch (pixi run install-neofoam)",
+    "neofoam: needs neofoam built from coupling/9-heated-plate (pixi run install-neofoam)",
     "openfoam: needs OpenFOAM sourced and neofoam's OpenFOAM bindings (pybFoam)",
     "slow: takes more than a few seconds",
 ]

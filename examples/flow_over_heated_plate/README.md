@@ -1,31 +1,37 @@
 # Flow over a heated plate: fenicsxSolid in NeoFOAM's multiRun (CHT)
 
-NeoFOAM's `flowOverHeatedPlate` tutorial (multiphysics stack, `feat/fsi`; after preCICE's
+NeoFOAM's `flowOverHeatedPlate` tutorial (`coupling/9-heated-plate`; after preCICE's
 flow-over-heated-plate) with the plate as a **neofoam_mechanics `fenicsxSolid` region**
-instead of NeoFOAM's built-in `heatConduction`. Only the solid's files change:
+instead of NeoFOAM's `heatConductionNeoN`. Each region is a case of its own; only the
+plate's files change:
 
 | | NeoFOAM tutorial | here |
 |---|---|---|
-| `system/controlDict.yaml` | `solid: heatConduction` | `solid: fenicsxSolid` |
-| solid case | `constant/solid/{mesh,thermalProperties}.yaml`, `0/solid/T.yaml` | `constant/solid/solid.yaml` (a `SolidCase`) |
-| coupled patch | `top: {type: coupledConduction}` | `ymax: {type: coupledConduction}` |
-| `system/regionCoupling.yaml` | `solid: {patch: top}` | `solid: {patch: ymax}` |
+| `system/controlDict.yaml` | `solid: heatConductionNeoN` | `solid: fenicsxSolid` |
+| solid case | `solid/` (blockMesh, `0.orig/T`, `constant/thermalProperties`, `system/*`) | `solid/constant/solid.yaml` (a `SolidCase`; times from `system/controlDict.yaml`) |
+| coupled patch | `top { type calculated; coupled coupledHeatFlux; }` | `ymax: {type: coupledHeatFlux}` |
+| `system/coupling.yaml` | `ports: {fluid: interface, solid: top}`, wraps `solid: [solve_T]` | `ports: {fluid: interface, solid: ymax}`, wraps `solid: [solve_solid]` |
 
-The fluid (NeoN `incompressibleFluidNeoN`, or OpenFOAM through pybFoam with
-`./Allrun incompressibleFluid`), the coupling loop (serial, IQN-ILS, nearest-neighbour,
-Robin-Robin `coupledConduction`) and everything else are NeoFOAM's.
+The fluid (`fluid/`: NeoFOAM's `incompressibleFluid` on OpenFOAM, Boussinesq, the Dirichlet
+side `coupledTemperature`) and the coupling loop (serial, Aitken 0.1, nearest-neighbour,
+Dirichlet-Neumann, relative convergence of `T` and `q` to 1e-5) are the tutorial's,
+unchanged.
 
 ```sh
-./Allrun          # ~45 s; runs the unchanged tutorial once into reference/ for the comparison
+./Allrun          # ~2 min; runs the unchanged tutorial once into reference/ for the comparison
+./Allclean
 ```
 
-Result (t = 1 s, plate top, 101 points; `log.compare`):
+Result (t = 1 s; `log.compare`):
 
-| | value |
-|---|---|
-| fenicsxSolid vs NeoFOAM heatConduction | max abs dT = 7.0e-11 K, RMS 5.9e-11 K |
-| mean wall temperature | 303.880 K (both); preCICE reference 303.77 K |
+| | fenicsxSolid | heatConductionNeoN | preCICE |
+|---|---|---|---|
+| mean fluid wall temperature | 303.729 K | 303.751 K | 303.77 K |
+| mean plate top temperature | 303.857 K | 303.869 K | |
+| plate top, fenicsxSolid − heatConductionNeoN | max 0.107 K, RMS 0.026 K | | |
 
-Same mesh (100 x 25 triangles, P2), same Robin data (`h = k / cell height`), so the two solid
-solvers agree to round-off: the external region plugs into the coupling loop exactly like the
-built-in one.
+Every time step converges within 30 iterations in both runs (no
+`CouplingNotConvergedWarning`); the coupled run takes 115 s. The plates are different
+discretizations (P2 triangles, 100 x 25 x 2, against 100 x 25 finite-volume cells, whose
+wall temperature is extrapolated from the cell next to the wall), so they agree to a tenth
+of a kelvin, not to round-off.

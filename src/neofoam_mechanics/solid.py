@@ -6,14 +6,16 @@
 
 A coupled run (NeoFOAM's ``multiRun`` via :mod:`neofoam_mechanics.region`) drives the same
 object step by step: ``start_step()`` once per time step, ``solve(dt)`` once per coupling
-iteration (it re-solves from the same old state, so it may repeat), and the coupling views
-``thermal_interface(patch)`` / ``mechanical_interface(patch)``.
+iteration (it re-solves from the same old state, so it may repeat), and the patch views
+``thermal_interface(patch)`` / ``mechanical_interface(patch)`` the coupled ports use.
 
 Thermal problem (``T`` Lagrange of ``degree``; backward Euler or steady)::
 
     rho cp (T - T_old)/dt - div(k grad T) = Q
     fixedTemperature: T = T_w;  heatFlux: k dT/dn = q;  convection: k dT/dn = h (T_inf - T)
-    coupledConduction: k dT/dn = h_p (T_sink_p - T)       (per-vertex h_p, T_sink_p)
+    coupledConduction: k dT/dn = h_p (T_sink_p - T)       (per-dof h_p, T_sink_p set from outside)
+    coupledHeatFlux: k dT/dn = q_p                         (per-dof q_p, Neumann side)
+    coupledTemperature: T = T_p                            (per-dof T_p, Dirichlet side)
 
 Mechanical problem (``u`` vector Lagrange of ``degree``; small strain)::
 
@@ -32,7 +34,7 @@ from typing import Any, Optional
 
 import numpy as np
 import ufl
-from dolfinx import fem
+from dolfinx import fem, la
 from dolfinx import mesh as dmesh
 from dolfinx.fem.petsc import LinearProblem
 from mpi4py import MPI
@@ -41,6 +43,8 @@ from neofoam_mechanics.io import (
     Convection,
     CoupledConduction,
     CoupledForce,
+    CoupledHeatFlux,
+    CoupledTemperature,
     Displacement,
     Fixed,
     FixedComponents,
@@ -225,9 +229,11 @@ class ThermalProblem:
         self.T.x.array[:] = settings.T_init
         self.T_old = fem.Function(self.V, name="T_old")
         self.T_old.x.array[:] = settings.T_init
-        # partner data of coupledConduction patches, nonzero only at their dofs
+        # per-dof data of the coupled patches, nonzero only at their dofs
         self.coupled_h = fem.Function(self.V, name="h_partner")
         self.coupled_T_sink = fem.Function(self.V, name="T_sink_partner")
+        self.coupled_q = fem.Function(self.V, name="q_partner")
+        self.coupled_T_wall = fem.Function(self.V, name="T_wall_partner")
         self._dt = fem.Constant(msh, 1.0)
         transient = 1.0 if settings.transient else 0.0
 
@@ -263,6 +269,22 @@ class ThermalProblem:
                 a += self.coupled_h * T * v * ds(tag)
                 L += self.coupled_h * self.coupled_T_sink * v * ds(tag)
                 self._flux_forms[name] = self.coupled_h * (self.coupled_T_sink - self.T) * ds(tag)
+            elif isinstance(bc, CoupledHeatFlux):
+                dofs = fem.locate_dofs_topological(self.V, msh.topology.dim - 1, facets)
+                self.coupled_q.x.array[dofs] = bc.q
+                L += self.coupled_q * v * ds(tag)
+                self._flux_forms[name] = self.coupled_q * ds(tag)
+            elif isinstance(bc, CoupledTemperature):
+                dofs = fem.locate_dofs_topological(self.V, msh.topology.dim - 1, facets)
+                self.coupled_T_wall.x.array[dofs] = settings.T_init if bc.T is None else bc.T
+                bcs.append(fem.dirichletbc(self.coupled_T_wall, dofs))
+                n = ufl.FacetNormal(msh)
+                self._flux_forms[name] = k * ufl.dot(ufl.grad(self.T), n) * ds(tag)
+        # a(T, v) - L(v) at the solution: the boundary heat flow at the Dirichlet dofs
+        self._residual = fem.form(ufl.action(a, self.T) - L)
+        # compiled here: dolfinx's JIT changes the process's working directory while it
+        # compiles, which a region running on a thread beside others must not do
+        self._flux_forms = {name: fem.form(form) for name, form in self._flux_forms.items()}
         self._problem = LinearProblem(
             a,
             L,
@@ -288,41 +310,54 @@ class ThermalProblem:
         form = self._flux_forms.get(patch)
         if form is None:
             return 0.0
-        local = fem.assemble_scalar(fem.form(form))
+        local = fem.assemble_scalar(form)
         return _allreduce(float(local), MPI.SUM, self.region.comm)
 
+    def residual(self) -> np.ndarray:
+        """``a(T, v) - L(v)`` per dof at the current ``T``, ghosts summed in: zero but at the
+        Dirichlet dofs, where it is the heat flow into the solid weighted by the dof's basis
+        function."""
+        vector = fem.assemble_vector(self._residual)
+        vector.scatter_reverse(la.InsertMode.add)
+        return vector.array
+
     def interface(self, patch: str) -> "ThermalInterface":
-        """The coupling view of a ``coupledConduction`` patch, built once per patch."""
+        """The per-dof view of a coupled patch (``coupledConduction``, ``coupledHeatFlux``,
+        ``coupledTemperature``), built once per patch."""
         if patch not in self._interfaces:
             bc = self.settings.patches.get(patch)
-            if not isinstance(bc, CoupledConduction):
-                raise ValueError(f"thermal patch {patch!r} is not coupledConduction: {bc}")
+            if not isinstance(bc, _COUPLED_THERMAL):
+                raise ValueError(f"thermal patch {patch!r} is not a coupled condition: {bc}")
             self._interfaces[patch] = ThermalInterface(self, patch)
         return self._interfaces[patch]
 
 
 class ThermalInterface:
-    """A ``coupledConduction`` patch as coupling vertices: the Lagrange dofs on the patch.
+    """A coupled thermal patch per dof: the Lagrange dofs on the patch this process owns.
 
-    ``h = k / delta`` per dof, ``delta`` the cell height normal to the patch (averaged over
-    the patch facets a dof touches); the heat flux leaving at a dof is the Robin condition's
-    own, ``h_p (T - T_sink_p)``. Same contract as NeoFOAM's ``heatConduction``.
+    ``coupledHeatFlux`` (Neumann) takes a heat flux and gives its wall temperature;
+    ``coupledTemperature`` (Dirichlet) takes a wall temperature and gives the heat flux the
+    solution implies there (the consistent boundary flux: the equation's residual at the patch
+    dofs, solved against the patch's mass matrix); ``coupledConduction`` takes Robin data
+    (``h = k / delta`` is the solid's own heat transfer coefficient, ``delta`` the cell height
+    normal to the patch, averaged over the facets a dof touches).
     """
 
     def __init__(self, problem: ThermalProblem, patch: str) -> None:
         self._problem = problem
         self.patch = patch
+        self.condition = problem.settings.patches[patch]
         mesh = problem.region.mesh
         facets = mesh.facets(patch)
-        self.dofs = fem.locate_dofs_topological(problem.V, mesh.tdim - 1, facets)
+        dofs = fem.locate_dofs_topological(problem.V, mesh.tdim - 1, facets)
+        self.dofs = dofs[dofs < problem.V.dofmap.index_map.size_local]
         self._coordinates = problem.V.tabulate_dof_coordinates()[self.dofs, : mesh.gdim]
-        delta = _wall_distance(mesh.mesh, facets)
-        total = np.zeros(len(problem.T.x.array))
-        count = np.zeros_like(total)
-        for d, dofs in zip(delta, _facet_dofs(problem.V, facets)):
-            total[dofs] += d
-            count[dofs] += 1
-        self._h = problem.k / (total[self.dofs] / count[self.dofs])
+        self._facets = facets
+        self._h: Optional[np.ndarray] = None
+        self._mass: Optional[Any] = None
+        self._areas: Optional[np.ndarray] = None
+        if isinstance(self.condition, (CoupledHeatFlux, CoupledTemperature)):
+            self.areas()  # its form compiled now, not on a region's thread (see ThermalProblem)
 
     def coordinates(self) -> np.ndarray:
         return np.ascontiguousarray(self._coordinates)
@@ -332,28 +367,84 @@ class ThermalInterface:
         p = self._problem
         return _patch_surface(p.V, p.region.mesh, self.patch, self.dofs, p.settings.degree)
 
+    def _boundary_mass(self) -> Any:
+        """``int u v ds`` on the patch, between its dofs (scipy CSR, local dofs)."""
+        if self._mass is None:
+            p = self._problem
+            u, v = ufl.TrialFunction(p.V), ufl.TestFunction(p.V)
+            ds = p.region.ds(p.region.mesh.tag(self.patch))
+            matrix = fem.assemble_matrix(fem.form(u * v * ds)).to_scipy()
+            self._mass = matrix[self.dofs][:, self.dofs].tocsc()
+        return self._mass
+
+    def areas(self) -> np.ndarray:
+        """The patch area each dof stands for, ``int phi_i ds`` (row sums of the mass matrix)."""
+        if self._areas is None:
+            self._areas = np.asarray(self._boundary_mass().sum(axis=1)).reshape(-1)
+        return self._areas
+
     def heat_transfer_coefficient(self) -> np.ndarray:
         """``k / delta`` at the patch dofs."""
+        if self._h is None:
+            p = self._problem
+            delta = _wall_distance(p.region.mesh.mesh, self._facets)
+            total = np.zeros(len(p.T.x.array))
+            count = np.zeros_like(total)
+            for d, dofs in zip(delta, _facet_dofs(p.V, self._facets)):
+                total[dofs] += d
+                count[dofs] += 1
+            self._h = p.k / (total[self.dofs] / count[self.dofs])
         return self._h
 
     def wall_temperature(self) -> np.ndarray:
         return np.array(self._problem.T.x.array[self.dofs])
 
     def heat_flux_in(self) -> np.ndarray:
-        """``h_p (T_sink_p - T)`` at the patch dofs [W/m^2], into the solid."""
+        """The heat flux into the solid at the patch dofs [W/m^2]."""
         p = self._problem
+        if isinstance(self.condition, CoupledHeatFlux):
+            return np.array(p.coupled_q.x.array[self.dofs])
+        if isinstance(self.condition, CoupledTemperature):
+            from scipy.sparse.linalg import spsolve
+
+            flow = p.residual()[self.dofs]
+            return np.atleast_1d(spsolve(self._boundary_mass(), flow))
         h = p.coupled_h.x.array[self.dofs]
         return h * (p.coupled_T_sink.x.array[self.dofs] - p.T.x.array[self.dofs])  # type: ignore[no-any-return]
 
     def sink_temperature(self) -> np.ndarray:
         """``T + q_out / h`` at the patch dofs, ``q_out`` the heat flux leaving."""
-        return self.wall_temperature() - self.heat_flux_in() / self._h  # type: ignore[no-any-return]
+        return self.wall_temperature() - self.heat_flux_in() / self.heat_transfer_coefficient()  # type: ignore[no-any-return]
+
+    def _expect(self, kind: type, what: str) -> None:
+        if not isinstance(self.condition, kind):
+            raise ValueError(f"patch {self.patch!r} is {self.condition.type}; {what}")
 
     def receive(self, sink_temperature: np.ndarray, heat_transfer_coefficient: np.ndarray) -> None:
-        """Set the partner's sink temperature and heat transfer coefficient at the dofs."""
+        """Set the Robin data (``coupledConduction``) at the dofs."""
+        self._expect(CoupledConduction, "only coupledConduction takes Robin data")
         p = self._problem
         p.coupled_T_sink.x.array[self.dofs] = np.asarray(sink_temperature).reshape(-1)
         p.coupled_h.x.array[self.dofs] = np.asarray(heat_transfer_coefficient).reshape(-1)
+        p.coupled_T_sink.x.scatter_forward()
+        p.coupled_h.x.scatter_forward()
+
+    def set_heat_flux_in(self, q: np.ndarray) -> None:
+        """Set the heat flux into the solid at the dofs (``coupledHeatFlux``)."""
+        self._expect(CoupledHeatFlux, "only coupledHeatFlux takes a heat flux")
+        p = self._problem
+        p.coupled_q.x.array[self.dofs] = np.asarray(q, dtype=float).reshape(-1)
+        p.coupled_q.x.scatter_forward()
+
+    def set_wall_temperature(self, T: np.ndarray) -> None:
+        """Set the wall temperature at the dofs (``coupledTemperature``)."""
+        self._expect(CoupledTemperature, "only coupledTemperature takes a wall temperature")
+        p = self._problem
+        p.coupled_T_wall.x.array[self.dofs] = np.asarray(T, dtype=float).reshape(-1)
+        p.coupled_T_wall.x.scatter_forward()
+
+
+_COUPLED_THERMAL = (CoupledConduction, CoupledHeatFlux, CoupledTemperature)
 
 
 # --------------------------------------------------------------------------------------------
@@ -450,6 +541,8 @@ class MechanicalProblem:
             self._problem.A.setNearNullSpace(_rigid_body_modes(self.V))
         self._interfaces: dict[str, MechanicalInterface] = {}
         self._von_mises: Optional[fem.Function] = None
+        # compiled now, not on a region's thread (see ThermalProblem)
+        self._von_mises_expression()
 
     # constitutive law ------------------------------------------------------------------------
 
@@ -473,15 +566,20 @@ class MechanicalProblem:
             s_zz = self._lam * ufl.tr(self.eps(self.u)) - self._beta * self.dT
         return ufl.as_matrix([[s[0, 0], s[0, 1], 0.0], [s[1, 0], s[1, 1], 0.0], [0.0, 0.0, s_zz]])
 
-    def von_mises(self) -> fem.Function:
-        """The von Mises stress, interpolated into DG of degree ``degree - 1``."""
-        s = self.stress()
-        dev = s - ufl.tr(s) / 3 * ufl.Identity(3)
-        vm = ufl.sqrt(1.5 * ufl.inner(dev, dev))
+    def _von_mises_expression(self) -> None:
+        """The von Mises stress's DG function and its compiled expression, once."""
         if self._von_mises is None:
+            s = self.stress()
+            dev = s - ufl.tr(s) / 3 * ufl.Identity(3)
+            vm = ufl.sqrt(1.5 * ufl.inner(dev, dev))
             W = fem.functionspace(self.region.mesh.mesh, ("DG", max(self.settings.degree - 1, 0)))
             self._von_mises = fem.Function(W, name="von_mises")
             self._vm_expr = fem.Expression(vm, W.element.interpolation_points)
+
+    def von_mises(self) -> fem.Function:
+        """The von Mises stress, interpolated into DG of degree ``degree - 1``."""
+        self._von_mises_expression()
+        assert self._von_mises is not None
         self._von_mises.interpolate(self._vm_expr)
         return self._von_mises
 
@@ -573,15 +671,16 @@ def _dof_normals(mesh: SolidMesh, patch: str, V: fem.FunctionSpace, dofs: np.nda
 
 
 class MechanicalInterface:
-    """A ``coupledForce`` patch as coupling vertices: the vector Lagrange nodes on the patch.
-    It receives a traction (force per area, acting on the solid) and sends the displacement.
-    Same contract as NeoFOAM's ``linearElasticity``."""
+    """A ``coupledForce`` patch per node: the vector Lagrange nodes on the patch this process
+    owns. It receives a traction (force per area, acting on the solid) and gives the
+    displacement."""
 
     def __init__(self, problem: MechanicalProblem, patch: str) -> None:
         self._problem = problem
         self.patch = patch
         mesh = problem.region.mesh
-        self.dofs = fem.locate_dofs_topological(problem.V, mesh.tdim - 1, mesh.facets(patch))
+        dofs = fem.locate_dofs_topological(problem.V, mesh.tdim - 1, mesh.facets(patch))
+        self.dofs = dofs[dofs < problem.V.dofmap.index_map.size_local]
         self._coordinates = problem.V.tabulate_dof_coordinates()[self.dofs, : mesh.gdim]
 
     def coordinates(self) -> np.ndarray:
@@ -603,9 +702,12 @@ class MechanicalInterface:
     def receive_traction(self, traction: np.ndarray) -> None:
         gdim = self._problem.gdim
         traction = np.asarray(traction, dtype=float).reshape(len(self.dofs), -1)
-        if traction.shape[1] != gdim:
+        if traction.shape[1] < gdim:
             raise ValueError(f"traction of dimension {traction.shape[1]} on a {gdim}D solid")
-        self._problem.coupled_traction.x.array.reshape(-1, gdim)[self.dofs] = traction
+        # a 3D partner's traction on a 2D solid: its in-plane components
+        values = self._problem.coupled_traction.x
+        values.array.reshape(-1, gdim)[self.dofs] = traction[:, :gdim]
+        values.scatter_forward()
 
 
 # --------------------------------------------------------------------------------------------

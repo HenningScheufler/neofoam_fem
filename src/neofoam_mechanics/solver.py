@@ -1,10 +1,10 @@
 """Entry points for ``neofoam solver <name>`` (``neofoam.solvers`` group): ``run(argv)``.
 
 ``neofoam solver fenicsxSolid [-case DIR] [-region R]``
-    a standalone solid case (``constant/[R/]solid.yaml``, ``system/controlDict.yaml``).
+    a standalone solid case (``[R/]constant/solid.yaml``, ``system/controlDict.yaml``).
 ``neofoam solver multiRunMechanics [-case DIR]``
     NeoFOAM's ``multiRun`` with external region solvers (``fenicsxSolid``) resolvable in
-    ``regionSolvers``.
+    ``participants``; returns each region's final Context, by region.
 
 The same commands are ``neofoam-mechanics region`` / ``neofoam-mechanics multirun``.
 """
@@ -39,8 +39,9 @@ def run(argv: list[str]) -> Any:
     return run_region(_option(argv, "-region"))
 
 
-def run_multi_region(argv: list[str]) -> Any:
-    """Run NeoFOAM's multiRun on the case (``-case``), resolving external region solvers."""
+def run_multi_region(argv: list[str]) -> dict[str, Any]:
+    """Run NeoFOAM's multiRun on the case (``-case``), resolving external region solvers;
+    each region's final Context, by region (under ``mpirun``: this process's region only)."""
     from neofoam_mechanics import plugin
 
     _enter_case(argv)
@@ -49,10 +50,31 @@ def run_multi_region(argv: list[str]) -> Any:
     plugin.install()
     multi_run.resolve_solver = plugin._wrap(multi_run.resolve_solver)
     print("neofoam_mechanics: solver multiRunMechanics", flush=True)
-    return multi_run.run()
+    return multi_run.run()  # type: ignore[no-any-return]
+
+
+def exit_now(status: int = 0) -> None:
+    """End the process at once, stdout and stderr flushed, without the interpreter's teardown.
+
+    With an OpenFOAM region beside fenicsxSolid, MPI is initialized by mpi4py (dolfinx), yet
+    OpenFOAM finalizes it as its objects go; a dolfinx or PETSc object freed after that aborts
+    the process ("MPI_Comm_free() ... after MPI_FINALIZE"). Every result is written by then
+    (each write closes its files), so a finished run ends here instead.
+    """
+    import sys
+
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(status)
+
+
+def main(argv: list[str]) -> None:
+    """``python -m neofoam_mechanics.solver``: :func:`run_multi_region`, then :func:`exit_now`."""
+    run_multi_region(argv)
+    exit_now(0)
 
 
 if __name__ == "__main__":
     import sys
 
-    run_multi_region(sys.argv)
+    main(sys.argv)
