@@ -11,8 +11,9 @@ to results/variants/<name>/probes.csv):
   initial relaxation of 0.1, constant relaxation 0.2. With 0.5, IQN-ILS and Aitken diverge
   in the first time step.
 
-``python compare_acceleration.py [name ...]`` (OpenFOAM sourced; after ./Allrun meshed the
-fluid). The variants run one after the other, about a minute each.
+``python compare_acceleration.py [--strong] [name ...]`` (OpenFOAM sourced; after ./Allrun
+meshed the fluid): the named variants, else the weakly coupled ones, ``--strong`` the strongly
+coupled ones too. The variants run one after the other, about a minute each.
 """
 
 import os
@@ -100,5 +101,8 @@ def run(name: str) -> None:
 
 
 if __name__ == "__main__":
-    for name in sys.argv[1:] or list(VARIANTS):
+    args = sys.argv[1:]
+    strong = "--strong" in args
+    names = [arg for arg in args if arg != "--strong"]
+    for name in names or [v for v in VARIANTS if strong or not v.startswith("strong-")]:
         run(name)

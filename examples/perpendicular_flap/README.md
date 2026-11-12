@@ -14,8 +14,9 @@ bindings (`fluidStructure.cpp`) and NeoFOAM's `linearElasticity`. Here:
 ```sh
 ./Allrun               # about 55 s for the 5 s; END_TIME=1 ./Allrun for a shorter run
 PARALLEL=2 ./Allrun    # the fluid decomposed into 2 (scotch), under mpirun on 3 processes
-COMPARE=1 ./Allrun     # also Aitken, a tighter convergence and the strongly coupled variants
-                       # (about 4 min more)
+PARALLEL=2 SOLID_PARALLEL=2 ./Allrun   # and the flap on 2, under mpirun on 4
+COMPARE=1 ./Allrun     # also Aitken and a tighter convergence (about 3 min more)
+COMPARE=1 STRONG=1 ./Allrun   # and the strongly coupled variants (about 3 min more)
 ./Allclean
 ```
 

@@ -9,7 +9,8 @@ cd "${0%/*}" || exit                                # Run from this directory
 #
 # Needs neofoam with pybFoam's mesh motion API in this project's pixi environment
 # (pixi run install-neofoam-local; then install-precice-algorithms for IQN-ILS).
-# COMPARE=1 also runs compare_acceleration.py (about 4 min more).
+# COMPARE=1 also runs compare_acceleration.py's Aitken and tight variants (about 3 min more);
+# STRONG=1 with it also the strongly coupled variants (about 3 min more).
 # END_TIME=<s> runs a shorter case (default: system/controlDict.yaml's 5 s; the file is put back).
 # PARALLEL=<n> decomposes the fluid into n parts (fluid/system/decomposeParDict, scotch) and
 # runs multiRun under mpirun on n + 1 processes: the fluid on n, the flap on one.
@@ -49,9 +50,10 @@ tail -2 log.multiRun
 if [ -n "$PARALLEL" ]; then
     reconstructPar -case fluid > log.reconstructPar 2>&1 || exit 1
 fi
-# COMPARE=1: also Aitken and tighter convergence (results/variants), for the iteration figure
+# COMPARE=1: also Aitken and tighter convergence (results/variants), for the iteration figure;
+# STRONG=1: also the strongly coupled variants
 if [ -n "$COMPARE" ]; then
-    $pixi python compare_acceleration.py | tee log.compare || exit 1
+    $pixi python compare_acceleration.py ${STRONG:+--strong} | tee log.compare || exit 1
 fi
 $pixi python plot.py | tee log.plot
 #------------------------------------------------------------------------------
