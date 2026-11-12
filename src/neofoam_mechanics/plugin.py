@@ -61,7 +61,7 @@ def install() -> None:
 
     from neofoam.framework.solver import registry
 
-    registry.resolve_solver = _wrap(registry.resolve_solver)
+    registry.resolve_solver = _wrap(registry.resolve_solver)  # type: ignore[assignment]  # wraps the registry function
     builtin_names = registry.list_solver_names
     if not getattr(builtin_names, "_neofoam_mechanics", False):
 
