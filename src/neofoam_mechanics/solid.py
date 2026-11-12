@@ -177,9 +177,14 @@ def _facet_cells(msh: dmesh.Mesh, facets: np.ndarray) -> np.ndarray:
 
 
 def _facet_dofs(V: fem.FunctionSpace, facets: np.ndarray) -> list[np.ndarray]:
-    """The (block) dofs on each facet."""
+    """The (block) dofs on each facet of this process (its cell's, ghosts included).
+
+    ``remote=False``: not collective, as the processes have different numbers of facets."""
     fdim = V.mesh.topology.dim - 1
-    return [fem.locate_dofs_topological(V, fdim, np.array([f], dtype=np.int32)) for f in facets]
+    return [
+        fem.locate_dofs_topological(V, fdim, np.array([f], dtype=np.int32), remote=False)
+        for f in facets
+    ]
 
 
 def _wall_distance(msh: dmesh.Mesh, facets: np.ndarray) -> np.ndarray:
@@ -660,7 +665,10 @@ class MechanicalProblem:
 
 
 def _dof_normals(mesh: SolidMesh, patch: str, V: fem.FunctionSpace, dofs: np.ndarray) -> np.ndarray:
-    """Outward unit normals at the (block) dofs of ``patch``: area-weighted facet normals."""
+    """Outward unit normals at the (block) dofs of ``patch``: area-weighted facet normals.
+
+    The facets of every process add in (a dof on a partition boundary may lie on facets of
+    another process only); ``dofs`` may include ghosts."""
     msh = mesh.mesh
     gdim, tdim = mesh.gdim, mesh.tdim
     facets = mesh.facets(patch)
@@ -676,10 +684,13 @@ def _dof_normals(mesh: SolidMesh, patch: str, V: fem.FunctionSpace, dofs: np.nda
         normal = np.cross(x[nodes[:, 1]] - x[nodes[:, 0]], x[nodes[:, 2]] - x[nodes[:, 0]])
     outward = np.sign(np.einsum("ij,ij->i", normal, mids - centroids))
     normal *= outward[:, None]  # length = measure (2D) or 2 * area (3D tri): area-weighted
-    sums = np.zeros((V.dofmap.index_map.size_local + V.dofmap.index_map.num_ghosts, 3))
+    summed = la.vector(V.dofmap.index_map, 3)
+    sums = summed.array.reshape(-1, 3)
     for nrm, fdofs in zip(normal, _facet_dofs(V, facets)):
         sums[fdofs] += nrm
-    result = sums[dofs]
+    summed.scatter_reverse(la.InsertMode.add)
+    summed.scatter_forward()
+    result = np.array(sums[dofs])
     result /= np.linalg.norm(result, axis=1)[:, None]
     normals: np.ndarray = result[:, :gdim]
     return normals

@@ -158,7 +158,7 @@ def test_composite_slab_of_two_solids_dirichlet_neumann(
     assert len(iterations) == 8 and max(iterations) < 50
 
 
-def _uniform_load_fluid(traction: list[float]) -> Any:
+def uniform_load_fluid(traction: list[float]) -> Any:
     """A "fluid" region with a time loop and one port ``wall``: it sends a constant traction at
     a row of 50 face centres along y = 0.1 and keeps the displacement it receives at its points
     (the same 50)."""
@@ -279,20 +279,17 @@ def _time_loop_context() -> Any:
     return StagedInitRunner(spec.finalize()).run()
 
 
-def test_cantilever_under_a_coupled_traction(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from neofoam_mechanics import plugin
+E_BEAM, L_BEAM, H_BEAM, P_BEAM = 68.9e9, 1.0, 0.1, 1e4
 
-    E, L, h, p = 68.9e9, 1.0, 0.1, 1e4
-    fluid, wall = _uniform_load_fluid([0.0, -p, 0.0])
-    from_entry_points = plugin._from_entry_points
-    monkeypatch.setattr(
-        plugin,
-        "_from_entry_points",
-        lambda name: fluid if name == fluid.name else from_entry_points(name),
-    )
-    case = tmp_path / "beam"
+
+def cantilever_case(case: Path, fluid_name: str, solid_processes: int = 1) -> None:
+    """A cantilever (``solid``, clamped at x = 0) under the uniform load of ``fluid_name`` on
+    its top side; under ``mpirun`` the solid runs on ``solid_processes`` processes."""
+    solid: Any = "fenicsxSolid"
+    fluid: Any = fluid_name
+    if solid_processes > 1:
+        solid = {"solver": solid, "processes": solid_processes}
+        fluid = {"solver": fluid, "processes": 1}
     _write(
         case / "system/controlDict.yaml",
         {
@@ -300,7 +297,7 @@ def test_cantilever_under_a_coupled_traction(
             "deltaT": 1.0,
             "writeControl": "timeStep",
             "writeInterval": 1,
-            "participants": {"fluid": fluid.name, "solid": "fenicsxSolid"},
+            "participants": {"fluid": fluid, "solid": solid},
         },
     )
     _write(
@@ -325,8 +322,8 @@ def test_cantilever_under_a_coupled_traction(
     _write(
         case / "solid/constant/solid.yaml",
         {
-            "mesh": {"type": "rectangle", "lengths": [L, h], "cells": [40, 4]},
-            "material": {"E": E, "nu": 0.0},
+            "mesh": {"type": "rectangle", "lengths": [L_BEAM, H_BEAM], "cells": [40, 4]},
+            "material": {"E": E_BEAM, "nu": 0.0},
             "mechanical": {
                 "plane": "stress",
                 "degree": 2,
@@ -334,6 +331,28 @@ def test_cantilever_under_a_coupled_traction(
             },
         },
     )
+
+
+def use_fluid(monkeypatch: Any, fluid: Any) -> None:
+    """Resolve the test fluid's solver name to ``fluid``, other names as the plugin does."""
+    from neofoam_mechanics import plugin
+
+    from_entry_points = plugin._from_entry_points
+    monkeypatch.setattr(
+        plugin,
+        "_from_entry_points",
+        lambda name: fluid if name == fluid.name else from_entry_points(name),
+    )
+
+
+def test_cantilever_under_a_coupled_traction(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    E, L, h, p = E_BEAM, L_BEAM, H_BEAM, P_BEAM
+    fluid, wall = uniform_load_fluid([0.0, -p, 0.0])
+    use_fluid(monkeypatch, fluid)
+    case = tmp_path / "beam"
+    cantilever_case(case, fluid.name)
 
     regions = _run_multi_region(case, monkeypatch)
 
@@ -371,3 +390,52 @@ def test_region_solver_resolves() -> None:
 
     assert resolve_solver("fenicsxSolid") is fenicsxSolid
     assert resolve_solver("heatConductionNeoN").name == "heatConductionNeoN"
+
+
+def _by_point(x: np.ndarray, values: np.ndarray) -> np.ndarray:
+    return np.asarray(values)[np.lexsort(np.asarray(x).T[::-1])]
+
+
+def test_cantilever_with_the_solid_on_two_processes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The cantilever under ``mpirun -np 3`` (``mpi_cantilever_worker.py``): the solid's mesh is
+    partitioned over its two processes, each sends the top side's dofs it owns (none twice);
+    the result is the serial one."""
+    import shutil
+    import subprocess
+    import sys
+
+    mpirun = shutil.which("mpirun")
+    if mpirun is None:
+        pytest.skip("no mpirun")
+    fluid, wall = uniform_load_fluid([0.0, -P_BEAM, 0.0])
+    use_fluid(monkeypatch, fluid)
+    cantilever_case(tmp_path / "serial", fluid.name)
+    side = _run_multi_region(tmp_path / "serial", monkeypatch)["solid"].models["solid"]
+    serial = side.region.mechanical_interface("ymax")
+    serial_fluid = np.array(wall.received)
+
+    out = tmp_path / "parallel.npz"
+    worker = Path(__file__).with_name("mpi_cantilever_worker.py")
+    run = subprocess.run(
+        [mpirun, "-np", "3", sys.executable, str(worker), str(tmp_path / "parallel"), str(out)],
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
+    assert run.returncode == 0, run.stdout[-3000:] + run.stderr[-3000:]
+    parallel = np.load(out)
+    # both processes hold cells and owned dofs of the top side; no dof is sent twice
+    assert len(parallel["solid_counts"]) == 2 and min(parallel["solid_counts"]) > 0
+    assert parallel["solid_cells"].sum() == 160
+    x = parallel["solid_x"]
+    assert len(np.unique(x.round(12), axis=0)) == len(x) == len(serial.coordinates())
+    assert np.allclose(_by_point(x, x), _by_point(serial.coordinates(), serial.coordinates()))
+    assert np.allclose(
+        _by_point(x, parallel["solid_D"]),
+        _by_point(serial.coordinates(), serial.displacement()),
+        rtol=1e-8,
+        atol=1e-14,
+    )
+    assert np.allclose(parallel["fluid_D"], serial_fluid, rtol=1e-8, atol=1e-14)
