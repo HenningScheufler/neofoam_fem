@@ -6,14 +6,14 @@ The record of the decisions and recommendations for:
 - the FSI building blocks in pybFoam and NeoFOAM;
 - the iterative loops after that.
 
-Nothing is committed or pushed in any of the repositories. Every step is an uncommitted working tree or branch.
+Everything is committed locally on feature branches; nothing is pushed.
 
-| Repository | Branch / location |
-|---|---|
-| neofoam_mechanics | `main`, working tree |
-| NeoFOAM (base) | `coupling/9-heated-plate` @ `508c3ba2d` |
-| NeoFOAM (new work) | `feat/coupling-state`, worktree `NeoFOAM/.claude/worktrees/coupling-state` |
-| pybFoam | `feat/point-fields-and-mesh-motion` |
+| Repository | Branch | Local commits (oldest first) |
+|---|---|---|
+| NeoFOAM (base) | `coupling/9-heated-plate` @ `508c3ba2d` | none |
+| NeoFOAM (new work) | `feat/coupling-state`, worktree `NeoFOAM/.claude/worktrees/coupling-state` | `aaf817eb1` iteration state registry; `e26d39cf0` pybFoam state handlers; `e0985d171` VTKHDF writer; `ff6ce082c` preCICE backend; `636c59ffd` IQN-ILS, convergence measures, RBF as native strategies; `812bc5986` FSI, point data, incompressibleFluid's FSI port; `e91237ecf` IQN-ILS first iteration fix; `0a43264e7` `.gitignore` `loop/` fix; `c4cc1b165` bundle pybFoam `2ac40452`; `4e1fb4210` point data under MPI; `ee64e6c4e` point data through preCICE |
+| pybFoam | `feat/point-fields-and-mesh-motion` | `e8e480e` polyPatch points as numpy; `679ea93` fvMesh points, boundaryMesh, movePoints; `0f199e6` `dynamicFvMesh.New`/`update`; `8d7b1ee` forced assignment, point fields; `2ac4045` fsi_box test |
+| neofoam_mechanics | `feat/neofoam-coupling` (from `main` @ `9d12c0e`) | `111ff5c` port to `coupling/9-heated-plate`; `1c558e7` dolfinx state handler, VTKHDF output; `2b9d7bd` preCICE tasks and example; `fca13fb` FSI, perpendicular flap; `8a79293` ruff/mypy tooling; `ce56932` this report; `a0e8033` cleanup; `d5bb7ed` mypy strict; `3c48da3` point-data `WallDisplacement`; plus the commit with this update |
 
 ## Principles agreed on
 
@@ -725,11 +725,38 @@ couplings:
 | The final iteration's near-zero secant (loop 6) is still added at `converged()` | Keep it. QR filters it, and it was not the cause. preCICE closes with the converging iteration's pair; matching that needs the leader to call `converged` before the final pass and not accelerate it. |
 | The strong variant reaches a static state in 0.25 s | For a longer strongly coupled transient, lower ν (higher Re) or use an oscillating inflow. |
 
+## Step 5: cleanup
+
+- `a0e8033`: drop neofoam_mechanics' local VTKHDF fallback (`vtkhdf.py`) and the shims for an older neofoam; the framework writer is the only path.
+- `3c48da3`: the solid sends NeoFOAM's `WallDisplacement` (`PointData`) instead of a local `FaceData` model. `SolidGeometry.patch_points` gives the coupled patch's dofs, the same rows as its face centres: the dofs are the patch points, the displacement their values. The fluid still sends traction as faces and receives displacement as points, so the solid side needs no face-to-point mapping; `coupling.yaml` keeps nearest-neighbour.
+- The flap reruns bitwise identical (`results/probes.csv`: max |Δ tip x| = 0, iterations identical in all 500 steps):
+
+  | | before | after |
+  |---|---|---|
+  | Tip x at 0.75 s (preCICE 0.1986) | 0.1947 m | 0.1947 m |
+  | First-mode period | 1.628 s | 1.628 s |
+  | Coupling passes per step | 2.93 | 2.93 |
+  | Fluid flap top vs solid tip | 5.4e-6 m | 5.37e-6 m |
+  | Wall | 51.0 s | 51.6 s |
+
+## Step 6: typing and point data across processes
+
+- `d5bb7ed` (neofoam_mechanics): mypy strict on the package; `pixi run type-check` clean; 56 passed, 1 skipped. neofoam has no `py.typed`, so its imports carry targeted `type: ignore`s.
+- `4e1fb4210` (NeoFOAM): point data of a region on several processes. The root gathers each process's patch points, deduplicates shared points by coordinate (`unique_points`, within 1e-9 of the points' extent), holds each once, and scatters what it receives back to every process that holds the point.
+- `ee64e6c4e` (NeoFOAM): point data through preCICE. A port's `meshes` entry is a name, or one per entity (`{face: A-Faces, point: A-Points}`); each process is a rank of the participant with its part of the meshes.
+- **mpirun works in this environment.** The loop 8 note "`MPI_Init` crashes in this env" no longer holds: `test_mpi.py` and `test_precice_two_processes.py` run their `mpirun -np 2` workers (25 passed).
+
+## Limitations
+
+- Shared patch points are deduplicated by coordinates (tolerance 1e-9 of the extent), not by global point ids.
+- No decomposed OpenFOAM run: the fluid has not run on several processes in an FSI or CHT case.
+- A parallel preCICE participant launched by `multiRun` is untested; only the two-process test workers are.
+- NeoFOAM's mypy pre-commit hook fails on 9 errors in files these commits do not touch, among them `pointScalarField`/`pointVectorField` missing from the pybFoam stubs.
+
 ## Open items
 
 - Bump NeoFOAM's CPM pybFoam pin once `feat/point-fields-and-mesh-motion` is released.
-- Upstream: a one-line fix for the `.gitignore` `loop/` entry that drops a package from the wheel.
+- Upstream: a one-line fix for the `.gitignore` `loop/` entry that drops a package from the wheel (committed on `feat/coupling-state` as `0a43264e7`).
 - Fix pybFoam's `np.array(field)` view bug.
 - An MPI test for the state registry. The VTKHDF parts are tested with `mpirun -np 2`.
-- Delete neofoam_mechanics' `vtkhdf.py` once the NeoFOAM pin includes the framework writer.
-- After loop 8: the open items of loops 7 and 8 (point data over MPI and preCICE, `PointData` in neofoam_mechanics).
+- Add `pointScalarField`/`pointVectorField` to the pybFoam stubs.

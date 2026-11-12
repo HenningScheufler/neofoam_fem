@@ -4,14 +4,14 @@ FEniCSx (dolfinx 0.10) solid add-on for NeoFOAM: steady/transient heat conductio
 (thermo)elasticity with thermal strain and von Mises stress, as a standalone solver, as a
 GEMSEO discipline, and as a **region solver of NeoFOAM's coupling framework**
 (`coupling/9-heated-plate`) that couples to a NeoFOAM fluid region (conjugate heat transfer;
-FSI ports, without a NeoFOAM FSI fluid yet). Built with the same strategy as
+and fluid-structure interaction with NeoFOAM's moving-mesh fluid). Built with the same strategy as
 [neofoam_mdao](../neofoam_mdao): a separate repository, pixi, entry points, pydantic I/O
 models with units and limits, a GEMSEO discipline wrapper.
 
 ```bash
 pixi install
 pixi run install-neofoam   # clones NeoFOAM coupling/9-heated-plate @ 508c3ba2d into ext/NeoFOAM, builds it
-pixi run test              # 38 tests (+1 skipped: needs feat/plugin-entry-points)
+pixi run test              # 56 tests (+1 skipped: needs feat/plugin-entry-points)
 pixi run cold-plate        # examples/cold_plate_solid, every step under a 6 GB memory cap
 ```
 
@@ -122,14 +122,16 @@ temperature 303.729 K against 303.751 K with NeoFOAM's `heatConductionNeoN` and 
 two preCICE participants, `type: precice` in `system/coupling.yaml`: 303.729 K, the plate within
 4e-6 K of the native run) and
 [cold_plate_solid](examples/cold_plate_solid) (battery cold plate: standalone, 2D coupled CHT
-with NeoFOAM, one-way CFD → 3D FEM, GEMSEO DOE).
+with NeoFOAM, one-way CFD → 3D FEM, GEMSEO DOE) and
+[perpendicular_flap](examples/perpendicular_flap) (FSI after preCICE's perpendicular flap:
+NeoFOAM's `incompressibleFluid` on a moving mesh ⇄ a dynamic `fenicsxSolid` flap, IQN-ILS;
+tip x 0.1947 m at 0.75 s against preCICE's 0.1986 m, 2.93 coupling passes per step).
 
 ## Limitations
 
-* **No NeoFOAM FSI fluid** on `coupling/9-heated-plate`: no fluid sends a traction or moves
-  its mesh (feat/fsi's `fluidStructure.cpp` and mesh motion are not ported). `coupledForce`
-  is verified with a test fluid region only. Small strain only, no geometric nonlinearity,
-  no contact; the dynamic (generalized-alpha) mode is implemented but not verified.
+* **FSI**: verified on the perpendicular flap (serial, one process, nearest-neighbour
+  traction) and with a test fluid region. The solid sends NeoFOAM's `WallDisplacement`
+  (point data at its patch dofs). Small strain only, no geometric nonlinearity, no contact.
 * **Threads**: multiRun runs every region on a thread of one process. dolfinx compiles its
   forms with cffi, which changes the process's working directory while it compiles, so
   `fenicsxSolid` builds a multiRun region (and compiles every form) when multiRun
@@ -144,7 +146,7 @@ with NeoFOAM, one-way CFD → 3D FEM, GEMSEO DOE).
   owned dofs; but multiRun's `check_decomposed` requires `<region>/processor0..n-1`
   directories for every region (empty ones would do for `fenicsxSolid`), and the output is one
   file per rank.
-* **Acceleration**: constant and Aitken only (IQN-ILS of feat/fsi is not on the branch);
+* **Acceleration**: constant, Aitken and IQN-ILS (NeoFOAM's preCICE algorithms);
   Dirichlet-Neumann on non-matching meshes needs relaxation (the slab test: plain iterations
   amplify a dof-to-dof ripple).
 * **Mapping**: the loop's nearest-neighbour mapping does not conserve heat (0.13 % in the
