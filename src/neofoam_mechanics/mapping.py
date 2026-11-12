@@ -61,7 +61,8 @@ class NearestNeighbour:
         values = np.asarray(values, dtype=float)
         if len(values) != self.n_source:
             raise ValueError(f"{len(values)} values for {self.n_source} source points")
-        return values[self.index]
+        mapped: np.ndarray = values[self.index]
+        return mapped
 
 
 @dataclass
@@ -110,17 +111,20 @@ class SurfaceMesh:
         """Length (2D) or area (3D) of each facet."""
         p = [self.points[self.facets[:, i]] for i in range(self.facets.shape[1])]
         if len(p) == 2:
-            return np.linalg.norm(p[1] - p[0], axis=1)  # type: ignore[no-any-return]
+            lengths: np.ndarray = np.linalg.norm(p[1] - p[0], axis=1)
+            return lengths
         area = 0.5 * _norm_cross(p[1] - p[0], p[2] - p[0])
         if len(p) == 4:
             area = area + 0.5 * _norm_cross(p[2] - p[0], p[3] - p[0])
-        return area  # type: ignore[no-any-return]
+        return area
 
 
 def _norm_cross(a: np.ndarray, b: np.ndarray) -> np.ndarray:
     if a.shape[1] == 2:
-        return np.abs(a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0])
-    return np.linalg.norm(np.cross(a, b), axis=1)  # type: ignore[no-any-return]
+        planar: np.ndarray = np.abs(a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0])
+        return planar
+    spatial: np.ndarray = np.linalg.norm(np.cross(a, b), axis=1)
+    return spatial
 
 
 def _triangle_rule(n: int) -> tuple[np.ndarray, np.ndarray]:
@@ -174,7 +178,7 @@ class Projection:
         np.add.at(out, self._nodes.reshape(-1), contrib.reshape((-1,) + values.shape[1:]))
         with np.errstate(invalid="ignore", divide="ignore"):
             lumped = self._lumped.reshape((-1,) + (1,) * (values.ndim - 1))
-            return np.where(lumped > 0, out / lumped, 0.0)  # type: ignore[no-any-return]
+            return np.where(lumped > 0, out / lumped, 0.0)
 
 
 def conservative_forces(source: np.ndarray, target: np.ndarray, forces: np.ndarray) -> np.ndarray:

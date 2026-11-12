@@ -52,27 +52,29 @@ select = ["E", "F", "I"]
 [tool.ruff.lint.isort]
 known-first-party = ["neofoam_mechanics"]
 
-# A non-strict baseline that passes on the current code (pixi run type-check); NeoFOAM uses
-# strict = true, which still reports errors in the existing modules here. The installed
-# neofoam (no py.typed), PyYAML, scipy, gmsh, h5py and the nanobind modules have no stubs:
-# their imports are Any.
+# Strict, as NeoFOAM's (pixi run type-check). The installed neofoam (no py.typed), GEMSEO,
+# PyYAML, scipy, gmsh, h5py and pybFoam have no stubs: their imports are Any. UFL and parts of
+# dolfinx (VTXWriter, LinearProblem.__del__) are unannotated: calls into them are allowed.
 [tool.mypy]
 plugins = ["pydantic.mypy"]
 files = ["src"]
 mypy_path = ["src"]
 python_version = "3.12"
-ignore_missing_imports = true
-warn_redundant_casts = true
+strict = true
+untyped_calls_exclude = ["ufl", "dolfinx"]
 
-# Baseline: the errors these modules had when mypy was added (dolfinx/petsc4py stub
-# mismatches, Optional fields set to None, neofoam's registry patched by attribute).
-# Remove a code here once its errors are fixed.
 [[tool.mypy.overrides]]
 module = [
-  "neofoam_mechanics.io",
-  "neofoam_mechanics.mesh",
-  "neofoam_mechanics.plugin",
-  "neofoam_mechanics.solid",
-  "neofoam_mechanics.solver",
+  "gemseo",
+  "gemseo.*",
+  "gmsh",
+  "h5py",
+  "neofoam",
+  "neofoam.*",
+  "pybFoam",
+  "pybFoam.*",
+  "scipy",
+  "scipy.*",
+  "yaml",
 ]
-disable_error_code = ["arg-type", "assignment", "attr-defined", "return-value"]
+ignore_missing_imports = true

@@ -139,7 +139,7 @@ install-plugin = 'pip install -e . --no-build-isolation --no-deps'
 test = { cmd = '''bash -c 'source "$FOAM_BASHRC" 2>/dev/null || true; $CAPPED pytest -v' ''', depends-on = ["install-plugin"] }
 test-neofoam = { cmd = '''bash -c 'source "$FOAM_BASHRC" 2>/dev/null || true; $CAPPED pytest -v -m neofoam' ''', depends-on = ["install-plugin"] }
 test-fem = { cmd = "$CAPPED pytest -v -m 'not neofoam'", depends-on = ["install-plugin"] }
-# ruff (config in pyproject.toml) and mypy on src (baseline config in pyproject.toml).
+# ruff (config in pyproject.toml) and mypy --strict on src (config in pyproject.toml).
 lint = "ruff check src tests examples && ruff format --check src tests examples"
 format = "ruff format src tests examples && ruff check --fix src tests examples"
 type-check = "mypy"

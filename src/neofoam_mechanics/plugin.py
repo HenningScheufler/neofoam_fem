@@ -70,7 +70,7 @@ def install() -> None:
 
         list_solver_names._neofoam_mechanics = True  # type: ignore[attr-defined]
         registry.list_solver_names = list_solver_names
-    multi_run = sys.modules.get("neofoam.solver.multiRun.multiRun")
+    multi_run: Any = sys.modules.get("neofoam.solver.multiRun.multiRun")
     if multi_run is not None:
         multi_run.resolve_solver = _wrap(multi_run.resolve_solver)
 

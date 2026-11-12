@@ -37,7 +37,7 @@ class SolidMesh:
 
     @property
     def gdim(self) -> int:
-        return self.mesh.geometry.dim
+        return int(self.mesh.geometry.dim)
 
     @property
     def tdim(self) -> int:
@@ -82,11 +82,13 @@ Marker = Callable[[np.ndarray], np.ndarray]
 
 
 def _on_plane(x: np.ndarray, axis: int, at: float, tol: float) -> np.ndarray:
-    return np.isclose(x[axis], at, atol=tol)
+    on: np.ndarray = np.isclose(x[axis], at, atol=tol)
+    return on
 
 
 def _on_any(x: np.ndarray, parts: Sequence[Marker]) -> np.ndarray:
-    return np.logical_or.reduce([marker(x) for marker in parts])
+    on: np.ndarray = np.logical_or.reduce([marker(x) for marker in parts])
+    return on
 
 
 def _box_markers(

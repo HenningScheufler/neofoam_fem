@@ -86,7 +86,7 @@ CONTROL_DICT = Path("system") / "controlDict.yaml"
 
 
 @IOStrategy(YAML("system/controlDict.yaml"))
-class SolidControlDictConfig(TimeControlConfig):
+class SolidControlDictConfig(TimeControlConfig):  # type: ignore[misc]  # neofoam: no py.typed
     """``system/controlDict.yaml``: the time control of a fenicsxSolid case or region.
 
     Other keys (a multiRun case's ``participants``) are ignored, so a region without a
@@ -103,7 +103,10 @@ def region_dir(region: Optional[str]) -> Path:
 def control_dict(case_dir: Path) -> SolidControlDictConfig:
     """The region's time control: ``<r>/system/controlDict.yaml``, else the case's."""
     own = case_dir / CONTROL_DICT
-    return SolidControlDictConfig.load(case_dir=case_dir if own.is_file() else Path("."))
+    config: SolidControlDictConfig = SolidControlDictConfig.load(
+        case_dir=case_dir if own.is_file() else Path(".")
+    )
+    return config
 
 
 def load_case(case_dir: Path = Path(".")) -> SolidCase:
@@ -118,7 +121,7 @@ def load_case(case_dir: Path = Path(".")) -> SolidCase:
 # what the ports exchange (paired with a partner's models by their field names)
 
 
-class WallDisplacement(FaceData):
+class WallDisplacement(FaceData):  # type: ignore[misc]  # neofoam: no py.typed
     """The displacement per row, ``(n, 3)``: one row per port dof (the solid's "faces").
 
     Not NeoFOAM's ``neofoam.solver.regions.WallDisplacement``, which is ``PointData``: the
@@ -145,11 +148,11 @@ class HeatFluxPort:
     def __init__(self, interface: Any) -> None:
         self.interface = interface
 
-    @coupled.sends
+    @coupled.sends  # type: ignore[untyped-decorator]  # neofoam: no py.typed
     def send(self) -> WallTemperature:
         return WallTemperature(T=self.interface.wall_temperature())
 
-    @coupled.receives
+    @coupled.receives  # type: ignore[untyped-decorator]  # neofoam: no py.typed
     def receive(self, data: WallHeatFlux) -> None:
         # the partner's q flows into the partner: out of the solid
         self.interface.set_heat_flux_in(-np.asarray(data.q, dtype=float))
@@ -163,11 +166,11 @@ class TemperaturePort:
     def __init__(self, interface: Any) -> None:
         self.interface = interface
 
-    @coupled.sends
+    @coupled.sends  # type: ignore[untyped-decorator]  # neofoam: no py.typed
     def send(self) -> WallHeatFlux:
         return WallHeatFlux(q=self.interface.heat_flux_in())
 
-    @coupled.receives
+    @coupled.receives  # type: ignore[untyped-decorator]  # neofoam: no py.typed
     def receive(self, data: WallTemperature) -> None:
         self.interface.set_wall_temperature(data.T)
 
@@ -179,11 +182,11 @@ class ForcePort:
     def __init__(self, interface: Any) -> None:
         self.interface = interface
 
-    @coupled.sends
+    @coupled.sends  # type: ignore[untyped-decorator]  # neofoam: no py.typed
     def send(self) -> WallDisplacement:
         return WallDisplacement(D=_pad3(self.interface.displacement()))
 
-    @coupled.receives
+    @coupled.receives  # type: ignore[untyped-decorator]  # neofoam: no py.typed
     def receive(self, data: WallTraction) -> None:
         self.interface.receive_traction(data.traction)
 
@@ -316,14 +319,14 @@ def create_init(case_dir: Path, comm: Any) -> StagedInitRunner:
     """The staged initialization of one fenicsxSolid region (like heatConductionNeoN's)."""
     spec_builder = StagedInitSpec.build("fenicsxSolid")
 
-    @spec_builder.load
+    @spec_builder.load  # type: ignore[untyped-decorator]  # neofoam: no py.typed
     def load_config() -> LoadResult:
         loop = ModelRuntime(
             spec=solutionLoop, name="solutionLoop_main", config=control_dict(case_dir)
         )
         return LoadResult(core_models=[loop, load_case(case_dir)], optional_models=[])
 
-    @spec_builder.build
+    @spec_builder.build  # type: ignore[untyped-decorator]  # neofoam: no py.typed
     def build_lazy(core_models: list[Any], optional_models: list[Any]) -> list[InitStep]:
         loop, case = core_models
 
@@ -352,7 +355,8 @@ def create_init(case_dir: Path, comm: Any) -> StagedInitRunner:
                     depends_on=["models.solid"],
                 )
             )
-        return builder.build()
+        steps: list[InitStep] = builder.build()
+        return steps
 
     return StagedInitRunner(spec_builder.finalize())
 
@@ -386,10 +390,10 @@ def _instantiate_initialized(
     return runtime
 
 
-fenicsxSolid.instantiate = _instantiate_initialized  # type: ignore[method-assign]
+fenicsxSolid.instantiate = _instantiate_initialized
 
 
-@fenicsxSolid.initializer
+@fenicsxSolid.initializer  # type: ignore[untyped-decorator]  # neofoam: no py.typed
 def initialize(self: Any) -> Context:
     """Initialize the runtime's region (the whole case when it has none) and its ports."""
     built = _INITIALIZED.pop(id(self), None)
@@ -408,7 +412,7 @@ def initialize(self: Any) -> Context:
     return ctx
 
 
-@fenicsxSolid.execution_graph_step
+@fenicsxSolid.execution_graph_step  # type: ignore[untyped-decorator]  # neofoam: no py.typed
 def execution_graph(self: Any, ctx: Context) -> tuple[StepBuilder, Operations]:
     """The time loop: step, solve (wrapped by the coupling loop), write."""
     loop_ops = Operations(ctx.models["solutionLoop"].operations)
@@ -426,19 +430,19 @@ def execution_graph(self: Any, ctx: Context) -> tuple[StepBuilder, Operations]:
     return builder, Operations()
 
 
-@fenicsxSolid.operation(first=True)
+@fenicsxSolid.operation(first=True)  # type: ignore[untyped-decorator]  # neofoam: no py.typed
 def start_step(self: Any, ctx: Context) -> None:
     """Make the current state the old time; ``first``: once per time step in a coupling loop."""
     ctx.models["solid"].start_step()
 
 
-@fenicsxSolid.operation(depends_on=["start_step"])
+@fenicsxSolid.operation(depends_on=["start_step"])  # type: ignore[untyped-decorator]  # neofoam: no py.typed
 def solve_solid(self: Any, ctx: Context) -> None:
     """Solve the temperature, then the displacement, at the end of the current step."""
     ctx.models["solid"].solve(ctx.time.delta_t)
 
 
-@fenicsxSolid.operation(depends_on=["solve_solid"], final=True)
+@fenicsxSolid.operation(depends_on=["solve_solid"], final=True)  # type: ignore[untyped-decorator]  # neofoam: no py.typed
 def write_output(self: Any, ctx: Context) -> None:
     """Write the results on a write step; ``final``: once, after the step's last coupling pass
     (downstream of ``solve_solid``, it is inside the loop that wraps it)."""

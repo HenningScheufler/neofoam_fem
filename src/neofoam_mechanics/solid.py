@@ -102,7 +102,9 @@ def _rigid_body_modes(V: fem.FunctionSpace) -> Any:
     la.orthonormalize(vecs)
     petsc_vecs = [
         PETSc.Vec().createWithArray(
-            v.array[: bs * index_map.size_local], bsize=bs, comm=V.mesh.comm
+            v.array[: bs * index_map.size_local],  # type: ignore[arg-type]  # petsc4py's stub: takes an ndarray
+            bsize=bs,
+            comm=V.mesh.comm,
         )
         for v in vecs
     ]
@@ -117,6 +119,11 @@ BETA = (GAMMA + 0.5) ** 2 / 4
 
 def _allreduce(value: float, op: Any, comm: MPI.Comm) -> float:
     return float(comm.allreduce(value, op=op))
+
+
+def _real(value: float | complex) -> float:
+    """A scalar of a real PETSc build, which dolfinx types as ``float | complex``."""
+    return float(value.real)
 
 
 def _local_max(array: np.ndarray, default: float = -np.inf) -> float:
@@ -138,15 +145,19 @@ def _facet_measures(msh: dmesh.Mesh, facets: np.ndarray) -> np.ndarray:
     nodes = dmesh.entities_to_geometry(msh, tdim - 1, facets)
     if tdim == 1:
         return np.ones(len(facets))
+    measures: np.ndarray
     if tdim == 2:
-        return np.linalg.norm(x[nodes[:, 1]] - x[nodes[:, 0]], axis=1)
+        measures = np.linalg.norm(x[nodes[:, 1]] - x[nodes[:, 0]], axis=1)
+        return measures
     p = [x[nodes[:, i]] for i in range(nodes.shape[1])]
     if nodes.shape[1] == 3:
-        return 0.5 * np.linalg.norm(np.cross(p[1] - p[0], p[2] - p[0]), axis=1)
+        measures = 0.5 * np.linalg.norm(np.cross(p[1] - p[0], p[2] - p[0]), axis=1)
+        return measures
     # quadrilateral, dolfinx tensor-product vertex order (0, 1, 2, 3 with 3 opposite 0)
-    return 0.5 * np.linalg.norm(np.cross(p[1] - p[0], p[2] - p[0]), axis=1) + 0.5 * np.linalg.norm(
-        np.cross(p[1] - p[3], p[2] - p[3]), axis=1
-    )
+    measures = 0.5 * np.linalg.norm(
+        np.cross(p[1] - p[0], p[2] - p[0]), axis=1
+    ) + 0.5 * np.linalg.norm(np.cross(p[1] - p[3], p[2] - p[3]), axis=1)
+    return measures
 
 
 def _cell_volumes(msh: dmesh.Mesh) -> np.ndarray:
@@ -182,7 +193,8 @@ def _wall_distance(msh: dmesh.Mesh, facets: np.ndarray) -> np.ndarray:
     )
     volumes = _cell_volumes(msh)[_facet_cells(msh, facets)]
     areas = _facet_measures(msh, facets)
-    return (tdim if simplex else 1) * volumes / areas
+    distance: np.ndarray = (tdim if simplex else 1) * volumes / areas
+    return distance
 
 
 def _patch_surface(
@@ -285,7 +297,7 @@ class ThermalProblem:
         # compiled here: dolfinx's JIT changes the process's working directory while it
         # compiles, which a region running on a thread beside others must not do
         self._flux_forms = {name: fem.form(form) for name, form in self._flux_forms.items()}
-        self._problem = LinearProblem(
+        self._problem: Optional[LinearProblem] = LinearProblem(
             a,
             L,
             bcs=bcs,
@@ -302,6 +314,7 @@ class ThermalProblem:
     def solve(self, dt: Optional[float] = None) -> None:
         """One backward-Euler step of ``dt`` past the old time (steady: ``dt`` unused)."""
         self._dt.value = dt if dt is not None else self.settings.dt
+        assert self._problem is not None, "the problem is closed"
         self._problem.solve()
         self.T.x.scatter_forward()
 
@@ -311,7 +324,7 @@ class ThermalProblem:
         if form is None:
             return 0.0
         local = fem.assemble_scalar(form)
-        return _allreduce(float(local), MPI.SUM, self.region.comm)
+        return _allreduce(_real(local), MPI.SUM, self.region.comm)
 
     def residual(self) -> np.ndarray:
         """``a(T, v) - L(v)`` per dof at the current ``T``, ghosts summed in: zero but at the
@@ -509,7 +522,7 @@ class MechanicalProblem:
                     if i >= gdim:
                         raise ValueError(f"patch {name!r}: component {comp} on a {gdim}D mesh")
                     dofs = fem.locate_dofs_topological(self.V.sub(i), fdim, facets)
-                    bcs.append(fem.dirichletbc(0.0, dofs, self.V.sub(i)))
+                    bcs.append(fem.dirichletbc(np.asarray(0.0), dofs, self.V.sub(i)))
             elif isinstance(bc, Traction):
                 t = fem.Constant(msh, np.array(bc.value[:gdim], dtype=float))
                 loads += ufl.dot(t, v) * ds(tag)
@@ -529,7 +542,7 @@ class MechanicalProblem:
             a = ufl.inner(self.sigma(u), self.eps(v)) * dx
             L = loads
         iterative = settings.linear_solver == "iterative"
-        self._problem = LinearProblem(
+        self._problem: Optional[LinearProblem] = LinearProblem(
             a,
             L,
             bcs=bcs,
@@ -630,6 +643,7 @@ class MechanicalProblem:
     def solve(self, dt: Optional[float] = None) -> None:
         if self.settings.dynamic:
             self._dt.value = dt if dt is not None else self.settings.dt
+        assert self._problem is not None, "the problem is closed"
         self._problem.solve()
         self.u.x.scatter_forward()
         if self.settings.dynamic:
@@ -667,7 +681,8 @@ def _dof_normals(mesh: SolidMesh, patch: str, V: fem.FunctionSpace, dofs: np.nda
         sums[fdofs] += nrm
     result = sums[dofs]
     result /= np.linalg.norm(result, axis=1)[:, None]
-    return result[:, :gdim]
+    normals: np.ndarray = result[:, :gdim]
+    return normals
 
 
 class MechanicalInterface:
@@ -812,7 +827,7 @@ class SolidRegion:
 
     def volume(self) -> float:
         one = fem.Constant(self.mesh.mesh, 1.0)
-        return _allreduce(float(fem.assemble_scalar(fem.form(one * self.dx))), MPI.SUM, self.comm)
+        return _allreduce(_real(fem.assemble_scalar(fem.form(one * self.dx))), MPI.SUM, self.comm)
 
     def result(self) -> SolidResult:
         """Scalar results of the current state."""
@@ -825,7 +840,7 @@ class SolidRegion:
             values["T_max"] = _allreduce(_local_max(local), MPI.MAX, comm)
             values["T_min"] = _allreduce(_local_min(local), MPI.MIN, comm)
             integral = fem.assemble_scalar(fem.form(T * self.dx))
-            values["T_mean"] = _allreduce(float(integral), MPI.SUM, comm) / values["volume"]
+            values["T_mean"] = _allreduce(_real(integral), MPI.SUM, comm) / values["volume"]
             values["Q_in"] = sum(self.thermal.heat_flow(p) for p in self.mesh.patches)
         if self.mechanical:
             gdim = self.mechanical.gdim

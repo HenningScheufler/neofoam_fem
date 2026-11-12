@@ -68,7 +68,7 @@ class Io(BaseModel):
 
 
 def Var(  # noqa: N802 (reads like a type in the model declaration)
-    default: float,
+    default: Optional[float],
     lo: Optional[float] = None,
     hi: Optional[float] = None,
     unit: str = "-",

@@ -46,11 +46,12 @@ def run_multi_region(argv: list[str]) -> dict[str, Any]:
 
     _enter_case(argv)
     # the package re-exports the spec under the module's name: import the module itself
-    multi_run = importlib.import_module("neofoam.solver.multiRun.multiRun")
+    multi_run: Any = importlib.import_module("neofoam.solver.multiRun.multiRun")
     plugin.install()
     multi_run.resolve_solver = plugin._wrap(multi_run.resolve_solver)
     print("neofoam_mechanics: solver multiRunMechanics", flush=True)
-    return multi_run.run()  # type: ignore[no-any-return]
+    contexts: dict[str, Any] = multi_run.run()
+    return contexts
 
 
 def exit_now(status: int = 0) -> None:
