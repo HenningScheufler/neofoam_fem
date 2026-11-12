@@ -1,8 +1,7 @@
 """The state handler of a dolfinx Function: saved as a copy, restored in place.
 
 One P1 function on a small serial mesh: ``save``/``restore`` are the handler's pair,
-called directly, so these run with any neofoam. Only the registration needs a neofoam with
-``iteration_state``.
+called directly; the last test registers the handler through neofoam's ``IterationState``.
 """
 
 import numpy as np
@@ -55,9 +54,8 @@ def test_save_function_is_a_copy(temperature: fem.Function) -> None:
 
 
 def test_a_function_is_declarable_as_iteration_state(temperature: fem.Function) -> None:
-    coupling = pytest.importorskip("neofoam.framework.coupling", exc_type=ImportError)
-    if not hasattr(coupling, "IterationState"):
-        pytest.skip("needs neofoam's iteration_state (feat/coupling-state)")
+    from neofoam.framework import coupling
+
     import neofoam_mechanics.region  # noqa: F401  registers the handler on import
 
     coupling.IterationState().declare(T=temperature)

@@ -33,8 +33,7 @@ Case files of a region ``<r>`` (``<r>`` is ``.`` for a single-region case)::
                                    system/controlDict.yaml (multiRun: also participants)
 
 Results go to ``<r>/results/solid.vtkhdf`` (T, D, von Mises): one VTKHDF part per process
-through NeoFOAM's ``neofoam.io.vtkhdf``, or, with a neofoam without it, the local
-:mod:`neofoam_mechanics.vtkhdf` (``solid_<rank>.vtkhdf`` per process in parallel).
+through NeoFOAM's ``neofoam.io.vtkhdf``.
 
 NeoFOAM's solver registry only scans ``neofoam.solver.<name>``; the ``neofoam.region_solvers``
 entry point group of this package is resolved by :mod:`neofoam_mechanics.plugin`.
@@ -63,6 +62,7 @@ from neofoam.framework.operations import IterativeOp, Operation, Operations, Ste
 from neofoam.framework.solver import Solver
 from neofoam.framework.types import OperationMetadata
 from neofoam.io import YAML, IOStrategy
+from neofoam.solver.regions import WallHeatFlux, WallTemperature, WallTraction
 from pydantic import ConfigDict
 
 from neofoam_mechanics import iteration_state  # noqa: F401  registers the Function handler
@@ -118,28 +118,16 @@ def load_case(case_dir: Path = Path(".")) -> SolidCase:
 # what the ports exchange (paired with a partner's models by their field names)
 
 
-class WallTemperature(FaceData):
-    """The wall temperature per row, as NeoFOAM's ``neofoam.solver.regions.WallTemperature``."""
-
-    T: Array
-
-
-class WallHeatFlux(FaceData):
-    """The heat flux per area into the sending region, as NeoFOAM's ``WallHeatFlux``."""
-
-    q: Array
-
-
 class WallDisplacement(FaceData):
-    """The displacement per row, ``(n, 3)``."""
+    """The displacement per row, ``(n, 3)``: one row per port dof (the solid's "faces").
+
+    Not NeoFOAM's ``neofoam.solver.regions.WallDisplacement``, which is ``PointData``: the
+    solid's rows are its patch dofs, and NeoFOAM's preCICE backend and a region on several
+    processes do not couple point data yet. A partner receiving NeoFOAM's model pairs with it
+    by its field name ``D``.
+    """
 
     D: Array
-
-
-class WallTraction(FaceData):
-    """The traction (force per area acting on the solid) per row, ``(n, 3)`` or ``(n, gdim)``."""
-
-    traction: Array
 
 
 def _pad3(rows: np.ndarray) -> np.ndarray:
@@ -281,34 +269,16 @@ class SolidModel:
     def write(self, time: float) -> None:
         if self._writer is None:
             self._writer = _VtkHdfOutput(self.region, self.results, self.comm)
-            self.results = self._writer.path  # solid_<rank>.vtkhdf in a parallel fallback
         self._writer.write(time)
-
-
-def _vtkhdf_writer(path: Path, export: Any, comm: Any) -> tuple[Any, Path]:
-    """NeoFOAM's ``VtkHdfWriter`` (one file, one part per process) or, with a neofoam
-    without ``neofoam.io.vtkhdf``, the local :class:`~neofoam_mechanics.vtkhdf.VtkHdfFile`
-    (one file per process, ``solid_<rank>.vtkhdf`` in parallel); and the path it writes."""
-    try:
-        from neofoam.io.vtkhdf import VtkHdfWriter
-    except ImportError:
-        from neofoam_mechanics.vtkhdf import VtkHdfFile
-
-        if comm.size > 1:
-            path = path.with_name(f"{path.stem}_{comm.rank}{path.suffix}")
-        nodes = int(export.offsets()[1]) if len(export.offsets()) > 1 else 1
-        cells = export.connectivity().reshape(-1, nodes)
-        cell_type = int(export.cell_types()[0]) if len(cells) else 0
-        return VtkHdfFile(path, export.points(), cells, cell_type), path
-    return VtkHdfWriter(path, export, comm=comm), path
 
 
 class _VtkHdfOutput:
     """``T``, ``D`` (components and magnitude) on P1 and the von Mises stress per cell (this
-    process's cells), through :func:`_vtkhdf_writer`."""
+    process's cells), through NeoFOAM's ``VtkHdfWriter`` (one file, one part per process)."""
 
     def __init__(self, region: Any, path: Path, comm: Any) -> None:
         from dolfinx import fem
+        from neofoam.io.vtkhdf import VtkHdfWriter
 
         from neofoam_mechanics.vtk_export import DolfinxMeshExport
 
@@ -317,7 +287,7 @@ class _VtkHdfOutput:
         export = DolfinxMeshExport(msh)
         self._V = export.V
         self._n_cells = export.n_cells
-        self._file, self.path = _vtkhdf_writer(path, export, comm)
+        self._file = VtkHdfWriter(path, export, comm=comm)
         self._scalar = fem.Function(self._V)
         if region.mechanical is not None:
             gdim = msh.geometry.dim

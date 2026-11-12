@@ -11,13 +11,6 @@ import pytest
 import yaml
 
 pytest.importorskip("dolfinx")
-neofoam = pytest.importorskip(
-    "neofoam.framework.coupling",
-    reason="needs neofoam (coupling/9-heated-plate)",
-    exc_type=ImportError,
-)
-if not hasattr(neofoam, "Participant"):
-    pytest.skip("needs neofoam's coupling/9-heated-plate", allow_module_level=True)
 
 pytestmark = pytest.mark.neofoam
 

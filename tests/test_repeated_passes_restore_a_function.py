@@ -5,7 +5,7 @@ and solves nothing. Without a declared state every pass adds again and ``T`` end
 number of passes; restored before every repeated pass by the Function's state handler, it
 ends at one pass's result. Never converging, every run takes exactly ``PASSES`` passes. The
 regions are bare contexts on threads (no solver, no case files): the lowest level that runs
-the coupling loop's snapshot and restore. Needs neofoam's ``iteration_state``.
+the coupling loop's snapshot and restore.
 """
 
 from functools import partial
@@ -15,9 +15,6 @@ import numpy as np
 import pytest
 
 pytest.importorskip("dolfinx")
-coupling_api = pytest.importorskip("neofoam.framework.coupling", exc_type=ImportError)
-if not hasattr(coupling_api, "IterationState"):
-    pytest.skip("needs neofoam's iteration_state (feat/coupling-state)", allow_module_level=True)
 
 from dolfinx import fem, mesh  # noqa: E402
 from mpi4py import MPI  # noqa: E402

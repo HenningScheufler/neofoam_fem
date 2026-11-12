@@ -25,7 +25,6 @@ pixi run cold-plate        # examples/cold_plate_solid, every step under a 6 GB 
 | `mapping` | `NearestNeighbour` (the stack's mapping), `Projection` (lumped L2 projection of face data onto P1 patch nodes, conservative), `conservative_forces`, `SurfaceMesh` |
 | `region` | `fenicsxSolid`, the NeoFOAM region solver (multiRun): its `@coupled` ports and mesh geometry |
 | `vtk_export` | `DolfinxMeshExport`: a dolfinx mesh (this process's owned cells over P1 points) as NeoFOAM's `neofoam.io.vtkhdf.MeshExport` |
-| `vtkhdf` | fallback for a neofoam without `neofoam.io.vtkhdf`: `VtkHdfFile`, one transient VTKHDF file per process (to be deleted once the pin has it) |
 | `plugin`, `solver`, `cli` | entry points, `neofoam-mechanics` CLI |
 | `discipline` | `@solid_case`: a solid case as a GEMSEO discipline (each sample in a fresh process, cached run dirs, peak memory logged) |
 
@@ -60,8 +59,7 @@ A patch is coupled thermally or mechanically, not both (one set of points per po
 and mechanical ports on different patches of one solid can sit in the same or in different
 coupling loops. Time control from `<r>/system/controlDict.yaml`, or the case's
 `system/controlDict.yaml`; results in `<r>/results/solid.vtkhdf`, written by NeoFOAM's
-`VtkHdfWriter` (one part per process), or by the local fallback (`solid_<rank>.vtkhdf` per
-process in parallel) when the installed neofoam lacks `neofoam.io.vtkhdf`.
+`VtkHdfWriter` (one part per process).
 
 **Discovery.** `multiRun`'s registry only imports `neofoam.solver.<name>`. This package
 declares the entry point group `neofoam.region_solvers` (`fenicsxSolid =

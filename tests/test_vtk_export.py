@@ -1,9 +1,7 @@
 """The dolfinx mesh as NeoFOAM's ``MeshExport`` (P1 and P2 geometry), and the solid's VTKHDF
-output: through ``neofoam.io.vtkhdf.VtkHdfWriter`` when neofoam has it, else the local
-fallback."""
+output through ``neofoam.io.vtkhdf.VtkHdfWriter``."""
 
 import gc
-import sys
 from pathlib import Path
 
 import numpy as np
@@ -101,7 +99,6 @@ def case_dir(tmp_path: Path) -> Path:
 
 
 def _solid_model(tmp_path: Path):  # noqa: ANN202
-    pytest.importorskip("neofoam.framework.coupling", exc_type=ImportError)
     from neofoam_mechanics.region import SolidModel
 
     case = SolidCase(
@@ -140,7 +137,6 @@ def _read_last_T(path: Path) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
 @pytest.mark.neofoam
 def test_output_through_neofoam_vtkhdf_writer(case_dir: Path) -> None:
     tmp_path = case_dir
-    pytest.importorskip("neofoam.io.vtkhdf", exc_type=ImportError)
     model = _solid_model(tmp_path)
     _two_steps(model)
     path = tmp_path / "results" / "solid.vtkhdf"
@@ -159,17 +155,3 @@ def test_output_through_neofoam_vtkhdf_writer(case_dir: Path) -> None:
     assert points.shape == (15, 3) and T.shape == (15,)
     assert np.allclose(T, model.region.thermal.T.x.array)  # P1: the same dofs
     assert 300.0 <= T.min() and T.max() <= 400.0 + 1e-9
-
-
-@pytest.mark.neofoam
-def test_output_falls_back_to_the_local_writer(
-    case_dir: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    tmp_path = case_dir
-    model = _solid_model(tmp_path)
-    monkeypatch.setitem(sys.modules, "neofoam.io.vtkhdf", None)  # import fails
-    _two_steps(model)
-    name = "solid.vtkhdf" if MPI.COMM_WORLD.size == 1 else f"solid_{MPI.COMM_WORLD.rank}.vtkhdf"
-    assert model.results == tmp_path / "results" / name and model.results.is_file()
-    points, T, times = _read_last_T(model.results)
-    assert np.allclose(times, [0.1, 0.2]) and len(T) == len(points)
