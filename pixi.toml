@@ -11,6 +11,11 @@ version = "0.1.0"
 NEOFOAM_SRC = "$PIXI_PROJECT_ROOT/ext/NeoFOAM"
 NEOFOAM_BRANCH = "coupling/9-heated-plate"
 NEOFOAM_REF = "508c3ba2d"
+# install-neofoam-local: a NeoFOAM working tree (the coupling-state worktree by default) built
+# against a local pybFoam checkout (CPM_pybFoam_SOURCE) instead of the pinned tag, for work that
+# needs unreleased pybFoam API (FSI: field ==, movePoints, pointVectorField, dynamicFvMesh).
+NEOFOAM_LOCAL_SRC = "$PIXI_PROJECT_ROOT/../NeoFOAM/.claude/worktrees/coupling-state"
+PYBFOAM_LOCAL_SRC = "$PIXI_PROJECT_ROOT/../pybFoam"
 # System OpenFOAM (Int32, system OpenMPI 4) that NeoFOAM and pybFoam link against.
 FOAM_BASHRC = "$HOME/OpenFOAM/OpenFOAM-v2406/etc/bashrc"
 # One thread per process: MUMPS/OpenBLAS threads in the dolfinx solves oversubscribe the cores
@@ -155,6 +160,26 @@ cmd = '''systemd-run --user --scope --quiet -p MemoryMax=12G -p MemorySwapMax=0 
     --config-settings=cmake.define.Kokkos_ENABLE_CUDA=OFF \
     --config-settings=cmake.define.NEOFOAM_WITH_MPI=ON' '''
 depends-on = ["clone-neofoam"]
+
+# As install-neofoam, but from $NEOFOAM_LOCAL_SRC with the bundled pybFoam built from
+# $PYBFOAM_LOCAL_SRC (one build, so the bindings and pybFoam share one nanobind ABI), in a build
+# dir of its own. The PyPI pybFoam is uninstalled first: the neofoam wheel ships pybFoam/ itself.
+# Afterwards re-run install-precice-algorithms with PRECICE_ALGORITHMS_SRC=$NEOFOAM_LOCAL_SRC.
+[tasks.install-neofoam-local]
+args = [{ arg = "cc", default = "/usr/bin/cc" }, { arg = "cxx", default = "/usr/bin/c++" }]
+cmd = '''systemd-run --user --scope --quiet -p MemoryMax=12G -p MemorySwapMax=0 \
+  /usr/bin/time -f "install-neofoam-local peak_rss_KB=%M wall=%e s" \
+  bash -c 'set -e; source "$FOAM_BASHRC" || true; \
+  export CC={{ cc }} CXX={{ cxx }} CMAKE_GENERATOR=Ninja CMAKE_BUILD_PARALLEL_LEVEL=4 MAKEFLAGS=-j4; \
+  pip uninstall -y pybFoam || true; \
+  pip install --no-build-isolation --no-deps "$NEOFOAM_LOCAL_SRC" -v \
+    --config-settings=build-dir="$PIXI_PROJECT_ROOT/build/neofoam-local" \
+    --config-settings=build.tool-args=-j4 \
+    --config-settings=sdist.include=src/neofoam/framework/coupling/loop \
+    --config-settings=cmake.define.CPM_USE_LOCAL_PACKAGES=OFF \
+    --config-settings=cmake.define.CPM_pybFoam_SOURCE="$PYBFOAM_LOCAL_SRC" \
+    --config-settings=cmake.define.Kokkos_ENABLE_CUDA=OFF \
+    --config-settings=cmake.define.NEOFOAM_WITH_MPI=ON' '''
 
 # The cold plate example, one job at a time, each under the memory cap of $CAPPED.
 [tasks.cold-plate]

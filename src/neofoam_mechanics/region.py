@@ -468,9 +468,10 @@ def solve_solid(self: Any, ctx: Context) -> None:
     ctx.models["solid"].solve(ctx.time.delta_t)
 
 
-@fenicsxSolid.operation(depends_on=["solve_solid"])
+@fenicsxSolid.operation(depends_on=["solve_solid"], final=True)
 def write_output(self: Any, ctx: Context) -> None:
-    """Write the results on a write step."""
+    """Write the results on a write step; ``final``: once, after the step's last coupling pass
+    (downstream of ``solve_solid``, it is inside the loop that wraps it)."""
     if ctx.time.write_time:
         ctx.models["solid"].write(ctx.time.value)
 

@@ -1,0 +1,31 @@
+# Fluid-structure interaction on the flap's surface, serial Dirichlet-Neumann, the fluid first
+# (preCICE's first="Fluid"): the fluid (fluid/0.orig/pointDisplacement: flap, coupled
+# coupledDisplacement) receives the flap's displacement at its patch points, moves its mesh
+# and sends the traction at its face centres; the flap (solid/constant/solid.yaml: flap,
+# coupledForce) is loaded by that traction and sends its displacement at its P2 dofs.
+# Nearest-neighbour mapping both ways. IQN-ILS with the preCICE case's settings on the
+# displacement (the data the fluid receives), relative convergence 5e-3 on it.
+exchanges:
+  - name: interface
+    ports: {fluid: flap, solid: flap}
+    mapping: nearest-neighbor
+couplings:
+  - name: fsi
+    scheme: serial
+    maxIterations: 50
+    exchanges:
+      - name: interface
+        acceleration:
+          type: iqn-ils
+          initial-relaxation: 0.5
+          max-used-iterations: 100
+          time-windows-reused: 15
+          filter: {type: QR2, limit: 1.0e-2}
+          data: [D]
+    convergence:
+      - {type: relative, data: D, limit: 5.0e-3}
+    # the coupling repeats the fluid's whole PIMPLE step (the mesh update at its head) and
+    # the flap's solve, each from the state of the start of the time step
+    wraps:
+      fluid: {operations: [inner_loop]}
+      solid: {operations: [solve_solid]}

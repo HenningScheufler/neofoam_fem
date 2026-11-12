@@ -1,0 +1,9 @@
+#!/bin/sh
+cd "${0%/*}" || exit                                # Run from this directory
+#------------------------------------------------------------------------------
+
+rm -rf log.* solid/results fluid/0 fluid/constant/polyMesh results
+# The time directories the fluid wrote
+find fluid -maxdepth 1 -regex 'fluid/[0-9.e+-]+' -exec rm -rf {} +
+
+#------------------------------------------------------------------------------

@@ -1,0 +1,21 @@
+# The flap of preCICE's perpendicular-flap (solid-fenics; NeoFOAM feat/fsi tutorials/perpendicularFlap):
+# 0.1 x 1 m at the channel floor, 4 x 26 cells, P2, plane strain, generalized-alpha
+# (alpha_m 0.2, alpha_f 0.4), E 4e6 Pa, nu 0.3, rho 3000 kg/m^3.
+mesh:
+  type: rectangle
+  lengths: [0.1, 1.0]
+  origin: [-0.05, 0.0]
+  cells: [4, 26]
+  quadrilateral: false
+  # the flap's three sides in the flow are one coupled patch, as the fluid's patch flap
+  groups: {flap: [xmin, ymax, xmax]}
+material: {E: 4.0e6, nu: 0.3, rho: 3000.0, alpha: 0.0}
+mechanical:
+  dynamic: true
+  degree: 2
+  plane: strain
+  thermal_strain: false
+  patches:
+    ymin: {type: fixed}
+    # loaded by the fluid's traction, sends its displacement
+    flap: {type: coupledForce}

@@ -1,0 +1,38 @@
+#!/bin/sh
+cd "${0%/*}" || exit                                # Run from this directory
+#------------------------------------------------------------------------------
+# Fluid-structure interaction after preCICE's perpendicular-flap tutorial (NeoFOAM feat/fsi's
+# tutorials/perpendicularFlap): laminar channel flow on a moving mesh (NeoFOAM's
+# incompressibleFluid, OpenFOAM through pybFoam) around an elastic flap (neofoam_mechanics'
+# fenicsxSolid, dynamic linear elasticity). multiRun couples them natively in one process,
+# each region on a thread of its own: serial implicit, IQN-ILS (system/coupling.yaml).
+#
+# Needs neofoam with pybFoam's mesh motion API in this project's pixi environment
+# (pixi run install-neofoam-local; then install-precice-algorithms for IQN-ILS).
+# COMPARE=1 also runs compare_acceleration.py (about 4 min more).
+# END_TIME=<s> runs a shorter case (default: system/controlDict.yaml's 5 s; the file is put back).
+./Allclean
+. "$HOME/OpenFOAM/OpenFOAM-v2406/etc/bashrc" || true
+pixi="pixi run --manifest-path ../../pixi.toml"
+
+cp -r fluid/0.orig fluid/0
+blockMesh -case fluid > log.blockMesh 2>&1 || exit 1
+if [ -n "$END_TIME" ]; then
+    cp system/controlDict.yaml system/controlDict.yaml.orig
+    sed -i "s/^endTime:.*/endTime: $END_TIME/" system/controlDict.yaml
+fi
+
+# multiRun (run.py probes the flap tip and the coupling iterations every time step into
+# results/probes.csv). FOAM_SIGFPE off: OpenFOAM's FPE trap would abort on a benign denormal.
+FOAM_SIGFPE=false /usr/bin/time -f "multiRun wall=%e s peak_rss_KB=%M" \
+    $pixi python run.py > log.multiRun 2>&1
+status=$?
+[ -f system/controlDict.yaml.orig ] && mv system/controlDict.yaml.orig system/controlDict.yaml
+[ $status -eq 0 ] || exit 1
+tail -2 log.multiRun
+# COMPARE=1: also Aitken and tighter convergence (results/variants), for the iteration figure
+if [ -n "$COMPARE" ]; then
+    $pixi python compare_acceleration.py | tee log.compare || exit 1
+fi
+$pixi python plot.py | tee log.plot
+#------------------------------------------------------------------------------

@@ -1,0 +1,10 @@
+# The times every region steps on: preCICE's perpendicular-flap time window 0.01 s and
+# end time 5 s, written every 0.1 s. Each region is a case of its own: fluid/ (OpenFOAM,
+# incompressibleFluid on a moving mesh) and solid/ (the flap, fenicsxSolid).
+endTime: 5.0
+deltaT: 0.01
+writeControl: timeStep
+writeInterval: 10
+participants:
+  fluid: incompressibleFluid
+  solid: fenicsxSolid

@@ -35,3 +35,9 @@ examples/flow_over_heated_plate_precice/fluid-neofoam/fluid/[1-9]*/
 examples/flow_over_heated_plate_precice/fluid-neofoam/fluid/0.[0-9]*/
 examples/flow_over_heated_plate_precice/fluid-neofoam/fluid/constant/polyMesh/
 examples/flow_over_heated_plate_precice/solid-fenicsx/solid/results/
+examples/perpendicular_flap/log.*
+examples/perpendicular_flap/fluid/0/
+examples/perpendicular_flap/fluid/[1-9]*/
+examples/perpendicular_flap/fluid/0.[0-9]*/
+examples/perpendicular_flap/fluid/constant/polyMesh/
+examples/perpendicular_flap/solid/results/

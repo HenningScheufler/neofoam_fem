@@ -277,24 +277,32 @@ class Interval(Io):
     x0: float = Var(0.0, unit="m", doc="start")
 
 
+#: ``groups`` of a rectangle or box: a patch made of several sides, e.g.
+#: ``{flap: [xmin, ymax, xmax]}`` (the sides it takes are no patches of their own)
+PatchGroups = dict[str, list[Literal["xmin", "xmax", "ymin", "ymax", "zmin", "zmax"]]]
+
+
 class Rectangle(Io):
-    """2D mesh; patches ``xmin``, ``xmax``, ``ymin``, ``ymax``."""
+    """2D mesh; patches ``xmin``, ``xmax``, ``ymin``, ``ymax`` (and ``groups`` of them)."""
 
     type: Literal["rectangle"] = "rectangle"
     lengths: tuple[float, float] = Vec((1.0, 1.0), "m", "side lengths")
     cells: tuple[int, int] = (20, 20)
     origin: tuple[float, float] = Vec((0.0, 0.0), "m", "lower corner")
     quadrilateral: bool = True
+    groups: PatchGroups = Field(default_factory=dict)
 
 
 class Box(Io):
-    """3D mesh; patches ``xmin``, ``xmax``, ``ymin``, ``ymax``, ``zmin``, ``zmax``."""
+    """3D mesh; patches ``xmin``, ``xmax``, ``ymin``, ``ymax``, ``zmin``, ``zmax`` (and ``groups``
+    of them)."""
 
     type: Literal["box"] = "box"
     lengths: tuple[float, float, float] = Vec((1.0, 1.0, 1.0), "m", "side lengths")
     cells: tuple[int, int, int] = (10, 10, 10)
     origin: tuple[float, float, float] = Vec((0.0, 0.0, 0.0), "m", "lower corner")
     hexahedral: bool = True
+    groups: PatchGroups = Field(default_factory=dict)
 
 
 class GmshFile(Io):

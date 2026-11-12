@@ -10,8 +10,9 @@ conditions and coupling interfaces refer to patches by name like an OpenFOAM bou
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Optional
 
@@ -77,13 +78,38 @@ def tag_boundary(
     return SolidMesh(msh, tags, patches)
 
 
-def _box_markers(lo: np.ndarray, hi: np.ndarray) -> dict[str, Callable[[np.ndarray], np.ndarray]]:
-    markers = {}
+Marker = Callable[[np.ndarray], np.ndarray]
+
+
+def _on_plane(x: np.ndarray, axis: int, at: float, tol: float) -> np.ndarray:
+    return np.isclose(x[axis], at, atol=tol)
+
+
+def _on_any(x: np.ndarray, parts: Sequence[Marker]) -> np.ndarray:
+    return np.logical_or.reduce([marker(x) for marker in parts])
+
+
+def _box_markers(
+    lo: np.ndarray, hi: np.ndarray, groups: Optional[Mapping[str, Sequence[str]]] = None
+) -> dict[str, Marker]:
+    """The sides' markers; each group of ``groups`` replaces its sides by their union."""
+    markers: dict[str, Marker] = {}
     tol = 1e-10 * float(np.max(hi - lo))
     for axis, name in enumerate("xyz"[: len(lo)]):
-        markers[f"{name}min"] = lambda x, a=axis: np.isclose(x[a], lo[a], atol=tol)
-        markers[f"{name}max"] = lambda x, a=axis: np.isclose(x[a], hi[a], atol=tol)
-    return markers
+        markers[f"{name}min"] = partial(_on_plane, axis=axis, at=float(lo[axis]), tol=tol)
+        markers[f"{name}max"] = partial(_on_plane, axis=axis, at=float(hi[axis]), tol=tol)
+    grouped: dict[str, Marker] = {}
+    for group, sides in (groups or {}).items():
+        unknown = sorted(set(sides) - set(markers))
+        if unknown or group in markers:
+            raise ValueError(
+                f"patch group {group!r} groups {list(sides)}; a group is no side and groups "
+                f"sides of the mesh: {sorted(markers)}"
+            )
+        parts = [markers[side] for side in sides]
+        grouped[group] = partial(_on_any, parts=parts)
+    taken = {side for sides in (groups or {}).values() for side in sides}
+    return {**grouped, **{name: m for name, m in markers.items() if name not in taken}}
 
 
 def create_mesh(spec: MeshSpec, comm: MPI.Comm = MPI.COMM_WORLD) -> SolidMesh:
@@ -97,13 +123,13 @@ def create_mesh(spec: MeshSpec, comm: MPI.Comm = MPI.COMM_WORLD) -> SolidMesh:
         hi = lo + np.array(spec.lengths)
         cell = dmesh.CellType.quadrilateral if spec.quadrilateral else dmesh.CellType.triangle
         msh = dmesh.create_rectangle(comm, [lo, hi], list(spec.cells), cell_type=cell)
-        return tag_boundary(msh, _box_markers(lo, hi))
+        return tag_boundary(msh, _box_markers(lo, hi, spec.groups))
     if isinstance(spec, Box):
         lo = np.array(spec.origin, dtype=float)
         hi = lo + np.array(spec.lengths)
         cell = dmesh.CellType.hexahedron if spec.hexahedral else dmesh.CellType.tetrahedron
         msh = dmesh.create_box(comm, [lo, hi], list(spec.cells), cell_type=cell)
-        return tag_boundary(msh, _box_markers(lo, hi))
+        return tag_boundary(msh, _box_markers(lo, hi, spec.groups))
     if isinstance(spec, GmshFile):
         return read_msh(spec.path, gdim=spec.gdim, scale=spec.scale, comm=comm)
     raise TypeError(f"unknown mesh spec {spec!r}")
