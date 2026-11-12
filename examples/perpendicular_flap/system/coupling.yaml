@@ -2,7 +2,8 @@
 # (preCICE's first="Fluid"): the fluid (fluid/0.orig/pointDisplacement: flap, coupled
 # coupledDisplacement) receives the flap's displacement at its patch points, moves its mesh
 # and sends the traction at its face centres; the flap (solid/constant/solid.yaml: flap,
-# coupledForce) is loaded by that traction and sends its displacement at its P2 dofs.
+# coupledForce) is loaded by that traction and sends its displacement as point data at its
+# P2 dofs (its patch points).
 # Nearest-neighbour mapping both ways. IQN-ILS with the preCICE case's settings on the
 # displacement (the data the fluid receives), relative convergence 5e-3 on it.
 exchanges:

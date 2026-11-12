@@ -160,10 +160,19 @@ def test_composite_slab_of_two_solids_dirichlet_neumann(
 
 def _uniform_load_fluid(traction: list[float]) -> Any:
     """A "fluid" region with a time loop and one port ``wall``: it sends a constant traction at
-    a row of 50 face centres along y = 0.1 and keeps the displacement it receives."""
+    a row of 50 face centres along y = 0.1 and keeps the displacement it receives at its points
+    (the same 50)."""
     from neofoam.algorithms.solution_loop.solution_loop import SolutionLoopPredicate
     from neofoam.framework.context import Context
-    from neofoam.framework.coupling import Array, FaceData, Participant, Patch, coupled, coupling
+    from neofoam.framework.coupling import (
+        Array,
+        FaceData,
+        Participant,
+        Patch,
+        PointData,
+        coupled,
+        coupling,
+    )
     from neofoam.framework.operations import IterativeOp, Operation, Operations, StepBuilder
     from neofoam.framework.solver import Solver
     from neofoam.framework.types import OperationMetadata
@@ -173,7 +182,7 @@ def _uniform_load_fluid(traction: list[float]) -> Any:
     class Traction(FaceData):
         traction: Array
 
-    class Displacement(FaceData):
+    class Displacement(PointData):
         D: Array
 
     @coupled
@@ -194,6 +203,9 @@ def _uniform_load_fluid(traction: list[float]) -> Any:
 
         def face_areas(self, patch: str) -> Any:
             return np.full(len(faces), 1 / 50)
+
+        def patch_points(self, patch: str) -> Any:
+            return faces
 
         def cell_centres(self) -> Any:
             return None

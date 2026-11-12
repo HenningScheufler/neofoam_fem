@@ -27,7 +27,7 @@ Needs neofoam built with the local pybFoam (`pixi run install-neofoam-local`) an
 |---|---|---|
 | patch | `flap`: `fixedValue`, `coupled coupledDisplacement;` | `flap` = `{xmin, ymax, xmax}` (a `groups` entry), `coupledForce` |
 | receives | `WallDisplacement{D}` at the patch points (`PatchPoints`), into `pointDisplacement` | `WallTraction{traction}` at its P2 dofs |
-| sends | `WallTraction{traction}` at the face centres, `rho (p n - nuEff devTwoSymm(grad U) n)` | `WallDisplacement{D}` at its P2 dofs |
+| sends | `WallTraction{traction}` at the face centres, `rho (p n - nuEff devTwoSymm(grad U) n)` | `WallDisplacement{D}` at its P2 dofs, its patch points (`PointData`) |
 
 - `system/coupling.yaml`:
   - serial, the fluid first;

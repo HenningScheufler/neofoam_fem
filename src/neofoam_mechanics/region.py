@@ -23,7 +23,9 @@ named after the patch:
 
 ``q`` is the heat flux per area into the sending region, as NeoFOAM's ``WallHeatFlux``. The
 rows are the patch dofs this process owns; their points (padded to 3D, as OpenFOAM's face
-centres are) are the port's "face centres" for the mapping. A ``coupledConduction`` patch
+centres are) are both the port's "face centres" (``WallTraction`` and the thermal data are
+``FaceData``) and its patch points (``WallDisplacement`` is NeoFOAM's ``PointData``, as the
+fluid's ``coupledDisplacement`` receives it at its patch points). A ``coupledConduction`` patch
 (per-dof Robin data) is set from Python only, not coupled.
 
 Case files of a region ``<r>`` (``<r>`` is ``.`` for a single-region case)::
@@ -47,7 +49,7 @@ import yaml
 from neofoam.algorithms.solution_loop.config import TimeControlConfig
 from neofoam.algorithms.solution_loop.solution_loop import SolutionLoopPredicate, solutionLoop
 from neofoam.framework.context import Context
-from neofoam.framework.coupling import Array, FaceData, Participant, Patch, coupled, coupling
+from neofoam.framework.coupling import Participant, Patch, coupled, coupling
 from neofoam.framework.initialization import (
     InitializerBuilder,
     InitStep,
@@ -62,7 +64,12 @@ from neofoam.framework.operations import IterativeOp, Operation, Operations, Ste
 from neofoam.framework.solver import Solver
 from neofoam.framework.types import OperationMetadata
 from neofoam.io import YAML, IOStrategy
-from neofoam.solver.regions import WallHeatFlux, WallTemperature, WallTraction
+from neofoam.solver.regions import (
+    WallDisplacement,
+    WallHeatFlux,
+    WallTemperature,
+    WallTraction,
+)
 from pydantic import ConfigDict
 
 from neofoam_mechanics import iteration_state  # noqa: F401  registers the Function handler
@@ -119,18 +126,6 @@ def load_case(case_dir: Path = Path(".")) -> SolidCase:
 
 # --------------------------------------------------------------------------------------------
 # what the ports exchange (paired with a partner's models by their field names)
-
-
-class WallDisplacement(FaceData):  # type: ignore[misc]  # neofoam: no py.typed
-    """The displacement per row, ``(n, 3)``: one row per port dof (the solid's "faces").
-
-    Not NeoFOAM's ``neofoam.solver.regions.WallDisplacement``, which is ``PointData``: the
-    solid's rows are its patch dofs, and NeoFOAM's preCICE backend and a region on several
-    processes do not couple point data yet. A partner receiving NeoFOAM's model pairs with it
-    by its field name ``D``.
-    """
-
-    D: Array
 
 
 def _pad3(rows: np.ndarray) -> np.ndarray:
@@ -216,7 +211,8 @@ def coupled_ports(region: Any) -> dict[str, Any]:
 
 class SolidGeometry:
     """The region's :class:`~neofoam.framework.coupling.MeshGeometry`: a coupled patch's
-    "faces" are its port's dofs (3D points), their areas the patch area each dof stands for."""
+    "faces" are its port's dofs (3D points), their areas the patch area each dof stands for;
+    its points (``patch_points``, where the point data lives) are the same dofs."""
 
     def __init__(self, ports: dict[str, Any]) -> None:
         self._ports = ports
@@ -227,6 +223,9 @@ class SolidGeometry:
     def face_areas(self, patch: str) -> Any:
         interface = self._ports[patch].interface
         return interface.areas() if hasattr(interface, "areas") else None
+
+    def patch_points(self, patch: str) -> Any:
+        return _pad3(self._ports[patch].interface.coordinates())
 
     def cell_centres(self) -> Any:
         return None
