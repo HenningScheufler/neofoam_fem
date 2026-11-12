@@ -60,12 +60,19 @@ def exit_now(status: int = 0) -> None:
     With an OpenFOAM region beside fenicsxSolid, MPI is initialized by mpi4py (dolfinx), yet
     OpenFOAM finalizes it as its objects go; a dolfinx or PETSc object freed after that aborts
     the process ("MPI_Comm_free() ... after MPI_FINALIZE"). Every result is written by then
-    (each write closes its files), so a finished run ends here instead.
+    (each write closes its files), so a finished run ends here instead. Under ``mpirun``
+    MPI is finalized first, every process at once (the launcher counts a process that
+    ends without it as failed); no object is freed after it.
     """
     import sys
 
     sys.stdout.flush()
     sys.stderr.flush()
+    mpi = sys.modules.get("mpi4py.MPI")
+    if status == 0 and mpi is not None and mpi.Is_initialized() and not mpi.Is_finalized():
+        if mpi.COMM_WORLD.size > 1:
+            mpi.COMM_WORLD.Barrier()
+            mpi.Finalize()
     os._exit(status)
 
 

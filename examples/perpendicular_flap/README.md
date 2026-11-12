@@ -13,6 +13,7 @@ bindings (`fluidStructure.cpp`) and NeoFOAM's `linearElasticity`. Here:
 
 ```sh
 ./Allrun               # about 55 s for the 5 s; END_TIME=1 ./Allrun for a shorter run
+PARALLEL=2 ./Allrun    # the fluid decomposed into 2 (scotch), under mpirun on 3 processes
 COMPARE=1 ./Allrun     # also Aitken, a tighter convergence and the strongly coupled variants
                        # (about 4 min more)
 ./Allclean
@@ -105,6 +106,31 @@ Reynolds number, the load and the flap's stiffness stay the same. Only the densi
 The iterations include the final one. From 0 to 0.3 s, IQN-ILS needs about two thirds of the
 iterations of Aitken and of constant relaxation. In the first 0.1 s, it needs half of
 constant relaxation's.
+
+## The fluid on several processes
+
+`PARALLEL=<n> ./Allrun` decomposes the fluid into n parts (`decomposePar` with a copy of
+`fluid/system/decomposeParDict`, numberOfSubdomains n) and runs multiRun under `mpirun` on
+n + 1 processes: the fluid on n (`processes: n` in `system/controlDict.yaml`, put back
+after the run), the flap on one. The coupling stays native: the fluid's root process gathers
+the flap patch from its processes, a patch point that processes share once (by its
+coordinates), and scatters the displacement it receives back to each. `run.py` merges the
+processes' probes on rank 0; `reconstructPar` gives `plot.py` the fluid's times.
+
+| 5 s | serial | `PARALLEL=2` | `PARALLEL=4` |
+|---|---|---|---|
+| tip x at 0.75 s [m] | 0.194697 | 0.194705 | 0.194697 |
+| period (peaks and troughs) [s] | 1.6206 | 1.6206 | 1.6206 |
+| coupling passes per step | 2.93 | 2.93 | 2.93 |
+| fluid mesh's flap top vs solid tip [m] | 5.37e-6 | 5.37e-6 | 5.37e-6 |
+| max \|tip x - serial\| over 5 s [m] | | 1.6e-4 (at 4.61 s) | 2.2e-4 (at 4.63 s) |
+| wall [s] | 52.9 | 47.5 | 39.1 |
+
+Every time step takes the same number of passes in all three runs. The flap patch spans two
+of the fluid's processes in both decompositions (17 + 16 faces), so shared points are
+merged in every pass. The differences stem from the decomposed pressure solve
+(processor-local DIC, solved to the same tolerance): they grow over the 5 s and stay below
+0.12 % of the tip's maximum, far below the coupling's convergence of 5e-3 on `D`.
 
 ## Deviations from preCICE's case
 

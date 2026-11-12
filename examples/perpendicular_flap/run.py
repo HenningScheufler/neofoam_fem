@@ -9,7 +9,9 @@ Writes ``results/probes.csv``, one row per time step after its coupling converge
   faces (per metre of depth);
 - ``iterations``, ``converged``: the coupling iterations of the step (the final one included).
 
-Run by ./Allrun (OpenFOAM sourced).
+Run by ./Allrun (OpenFOAM sourced). Under ``mpirun`` (``PARALLEL=<n> ./Allrun``) every process
+probes its part: rank 0 gathers the parts, sums the force and takes the mean over the top
+side's points, a point that processes share once (by its coordinates).
 """
 
 import csv
@@ -83,25 +85,57 @@ class FlapProbe(ExecutionObserver):
         geometry = coupling(ctx).geometry
         points = geometry.patch_points("flap")
         if self._fluid is None:  # the points of the flap's top side, y = 1, in both planes
-            self._fluid = np.flatnonzero(points[:, 1] > points[:, 1].max() - 1e-3)
-        top = self._fluid
+            self._fluid = np.flatnonzero(points[:, 1] > TIP[1] - 1e-3)
         (port,) = [bc for bc in ctx.models["coupled_patches"] if bc.patch == "flap"]
         traction = port.send().traction
         force = (traction * geometry.face_areas("flap")[:, None]).sum(axis=0)
-        depth = float(np.ptp(points[:, 2]))
-        return {
-            "fluid_tip_x": float(points[top, 0].mean() - TIP[0]),
-            "force_x": float(force[0] / depth),
-            "force_y": float(force[1] / depth),
-        }
+        # the depth: the mesh's one cell, the same on every process
+        depth = float(np.ptp(points[:, 2])) if len(points) else 0.0
+        return {"top": points[self._fluid], "force": force, "depth": depth}
 
-    def write(self, path: Path) -> None:
+    def gathered(self) -> dict[float, dict[str, Any]] | None:
+        """Every process's rows merged, on rank 0 (``None`` on the others)."""
+        parts = [self.rows]
+        if "mpi4py" in sys.modules:
+            from mpi4py import MPI
+
+            if MPI.COMM_WORLD.size > 1:
+                parts = MPI.COMM_WORLD.gather(self.rows, root=0)
+                if parts is None:
+                    return None
+        rows: dict[float, dict[str, Any]] = {}
+        for part in parts:
+            for t, row in part.items():
+                merged = rows.setdefault(t, {"time": t, "top": [], "force": [], "depth": 0.0})
+                for key, value in row.items():
+                    if key in ("top", "force"):
+                        merged[key].append(value)
+                    elif key == "depth":
+                        merged[key] = max(merged[key], value)
+                    else:
+                        merged[key] = value
+        for row in rows.values():
+            top, force, depth = row.pop("top"), row.pop("force"), row.pop("depth")
+            if top:
+                points = np.unique(np.concatenate(top).round(12), axis=0)
+                force = np.sum(force, axis=0)
+                row["fluid_tip_x"] = float(points[:, 0].mean() - TIP[0])
+                row["force_x"], row["force_y"] = float(force[0] / depth), float(force[1] / depth)
+        return rows
+
+    def write(self, path: Path) -> bool:
+        """Write the merged rows on rank 0; whether this process wrote them."""
+        rows = self.gathered()
+        if rows is None:
+            return False
         path.parent.mkdir(exist_ok=True)
         with path.open("w", newline="") as f:
             writer = csv.DictWriter(f, fieldnames=COLUMNS, restval="")
             writer.writeheader()
-            for t in sorted(self.rows):
-                writer.writerow(self.rows[t])
+            for t in sorted(rows):
+                writer.writerow(rows[t])
+        self.rows = rows
+        return True
 
 
 def main() -> None:
@@ -109,8 +143,8 @@ def main() -> None:
     start = time.perf_counter()
     with observe(probe):
         run_multi_region(sys.argv)
-    probe.write(HERE / "results" / "probes.csv")
-    print(f"run.py: wall {time.perf_counter() - start:.1f} s, {len(probe.rows)} time steps")
+    if probe.write(HERE / "results" / "probes.csv"):
+        print(f"run.py: wall {time.perf_counter() - start:.1f} s, {len(probe.rows)} time steps")
     exit_now(0)
 
 
