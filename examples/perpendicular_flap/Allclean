@@ -3,8 +3,9 @@ cd "${0%/*}" || exit                                # Run from this directory
 #------------------------------------------------------------------------------
 
 rm -rf log.* solid/results fluid/0 fluid/constant/polyMesh fluid/processor* fluid/system/decomposeParDict.parallel results
-# an interrupted ./Allrun's END_TIME/PARALLEL edit of the controlDict
+# an interrupted ./Allrun's END_TIME/PARALLEL edit of the controlDict, SOLID_WRITER's of solid.yaml
 [ -f system/controlDict.yaml.orig ] && mv system/controlDict.yaml.orig system/controlDict.yaml
+[ -f solid/constant/solid.yaml.orig ] && mv solid/constant/solid.yaml.orig solid/constant/solid.yaml
 # The time directories the fluid wrote
 find fluid -maxdepth 1 -regex 'fluid/[0-9.e+-]+' -exec rm -rf {} +
 

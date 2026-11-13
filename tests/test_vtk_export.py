@@ -15,6 +15,7 @@ from mpi4py import MPI  # noqa: E402
 from neofoam_mechanics.io import (  # noqa: E402
     FixedTemperature,
     Material,
+    OutputSettings,
     Rectangle,
     SolidCase,
     ThermalSettings,
@@ -98,7 +99,7 @@ def case_dir(tmp_path: Path) -> Path:
     return Path(MPI.COMM_WORLD.bcast(str(tmp_path), root=0))
 
 
-def _solid_model(tmp_path: Path):  # noqa: ANN202
+def _solid_model(tmp_path: Path, output: OutputSettings = OutputSettings()):  # noqa: ANN202
     from neofoam_mechanics.region import SolidModel
 
     case = SolidCase(
@@ -109,6 +110,7 @@ def _solid_model(tmp_path: Path):  # noqa: ANN202
             patches={"xmin": FixedTemperature(T=400.0), "xmax": FixedTemperature(T=300.0)},
             T_init=300.0,
         ),
+        output=output,
     )
     return SolidModel(case, tmp_path, MPI.COMM_WORLD)
 
@@ -155,3 +157,26 @@ def test_output_through_neofoam_vtkhdf_writer(case_dir: Path) -> None:
     assert points.shape == (15, 3) and T.shape == (15,)
     assert np.allclose(T, model.region.thermal.T.x.array)  # P1: the same dofs
     assert 300.0 <= T.min() and T.max() <= 400.0 + 1e-9
+
+
+@pytest.mark.neofoam
+def test_output_a_file_per_process_and_an_index(case_dir: Path) -> None:
+    """``output: {writer: files, group: process}``: ``results/solid/solid_<rank>.vtkhdf`` and
+    ``results/solid.vtkhdf`` the index, read as the one file."""
+    model = _solid_model(case_dir, OutputSettings(writer="files", group="process"))
+    _two_steps(model)
+    MPI.COMM_WORLD.Barrier()
+    size = MPI.COMM_WORLD.size
+    files = sorted((case_dir / "results" / "solid").glob("solid_*.vtkhdf"))
+    assert [p.name for p in files] == [f"solid_{g}.vtkhdf" for g in range(size)]
+    if size == 1:
+        points, T, times = _read_last_T(model.results)
+        assert np.allclose(times, [0.1, 0.2]) and points.shape == (15, 3)
+        assert np.allclose(T, model.region.thermal.T.x.array)
+
+
+def test_output_defaults_to_the_parallel_writer() -> None:
+    assert OutputSettings().writer == "parallel"
+    assert OutputSettings.model_validate({"writer": "files", "group": 2}).group == 2
+    with pytest.raises(ValueError):
+        OutputSettings.model_validate({"group": 0})

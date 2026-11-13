@@ -35,7 +35,9 @@ Case files of a region ``<r>`` (``<r>`` is ``.`` for a single-region case)::
                                    system/controlDict.yaml (multiRun: also participants)
 
 Results go to ``<r>/results/solid.vtkhdf`` (T, D, von Mises): one VTKHDF part per process
-through NeoFOAM's ``neofoam.io.vtkhdf``.
+through NeoFOAM's ``neofoam.io.vtkhdf``; ``output: {writer: files, group: node}`` in
+``solid.yaml`` writes a file per node (or ``process``, or ``k`` processes) to
+``<r>/results/solid/`` with ``solid.vtkhdf`` the index over them.
 
 NeoFOAM's solver registry only scans ``neofoam.solver.<name>``; the ``neofoam.region_solvers``
 entry point group of this package is resolved by :mod:`neofoam_mechanics.plugin`.
@@ -73,7 +75,13 @@ from neofoam.solver.regions import (
 from pydantic import ConfigDict
 
 from neofoam_mechanics import iteration_state  # noqa: F401  registers the Function handler
-from neofoam_mechanics.io import CoupledForce, CoupledHeatFlux, CoupledTemperature, SolidCase
+from neofoam_mechanics.io import (
+    CoupledForce,
+    CoupledHeatFlux,
+    CoupledTemperature,
+    OutputSettings,
+    SolidCase,
+)
 
 __all__ = [
     "SolidControlDictConfig",
@@ -259,6 +267,7 @@ class SolidModel:
 
         self.region = SolidRegion(case, comm=comm, case_dir=case_dir)
         self.comm = comm
+        self.output = case.output
         self.results = case_dir / "results" / "solid.vtkhdf"
         self._writer: Optional[_VtkHdfOutput] = None
 
@@ -270,17 +279,18 @@ class SolidModel:
 
     def write(self, time: float) -> None:
         if self._writer is None:
-            self._writer = _VtkHdfOutput(self.region, self.results, self.comm)
+            self._writer = _VtkHdfOutput(self.region, self.results, self.comm, self.output)
         self._writer.write(time)
 
 
 class _VtkHdfOutput:
     """``T``, ``D`` (components and magnitude) on P1 and the von Mises stress per cell (this
-    process's cells), through NeoFOAM's ``VtkHdfWriter`` (one file, one part per process)."""
+    process's cells), through the NeoFOAM VTKHDF writer ``output`` selects (by default
+    ``VtkHdfWriter``: one file, one part per process)."""
 
-    def __init__(self, region: Any, path: Path, comm: Any) -> None:
+    def __init__(self, region: Any, path: Path, comm: Any, output: OutputSettings) -> None:
         from dolfinx import fem
-        from neofoam.io.vtkhdf import VtkHdfWriter
+        from neofoam.io.vtkhdf import vtkhdf_writer
 
         from neofoam_mechanics.vtk_export import DolfinxMeshExport
 
@@ -289,7 +299,7 @@ class _VtkHdfOutput:
         export = DolfinxMeshExport(msh)
         self._V = export.V
         self._n_cells = export.n_cells
-        self._file = VtkHdfWriter(path, export, comm=comm)
+        self._file = vtkhdf_writer(path, export, comm, output.writer, output.group)
         self._scalar = fem.Function(self._V)
         if region.mechanical is not None:
             gdim = msh.geometry.dim

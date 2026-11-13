@@ -15,6 +15,9 @@ cd "${0%/*}" || exit                                # Run from this directory
 # PARALLEL=<n> decomposes the fluid into n parts (fluid/system/decomposeParDict, scotch) and
 # runs multiRun under mpirun on n + 1 processes: the fluid on n, the flap on one.
 # SOLID_PARALLEL=<m> (with PARALLEL) puts the flap on m processes (dolfinx partitions it).
+# SOLID_WRITER=files writes the flap's results a file per SOLID_GROUP (node, the default;
+# process; or <k> processes) to solid/results/solid/, solid/results/solid.vtkhdf the index
+# (solid.yaml's output; the default is one file, one part per process).
 ./Allclean
 . "$HOME/OpenFOAM/OpenFOAM-v2406/etc/bashrc" || true
 pixi="pixi run --manifest-path ../../pixi.toml"
@@ -23,6 +26,10 @@ cp -r fluid/0.orig fluid/0
 blockMesh -case fluid > log.blockMesh 2>&1 || exit 1
 if [ -n "$END_TIME$PARALLEL" ]; then
     cp system/controlDict.yaml system/controlDict.yaml.orig
+fi
+if [ -n "$SOLID_WRITER" ]; then
+    cp solid/constant/solid.yaml solid/constant/solid.yaml.orig
+    echo "output: {writer: $SOLID_WRITER, group: ${SOLID_GROUP:-node}}" >> solid/constant/solid.yaml
 fi
 if [ -n "$END_TIME" ]; then
     sed -i "s/^endTime:.*/endTime: $END_TIME/" system/controlDict.yaml
@@ -44,6 +51,7 @@ FOAM_SIGFPE=false /usr/bin/time -f "multiRun wall=%e s peak_rss_KB=%M" \
     $pixi $launch python run.py > log.multiRun 2>&1
 status=$?
 [ -f system/controlDict.yaml.orig ] && mv system/controlDict.yaml.orig system/controlDict.yaml
+[ -f solid/constant/solid.yaml.orig ] && mv solid/constant/solid.yaml.orig solid/constant/solid.yaml
 [ $status -eq 0 ] || exit 1
 tail -2 log.multiRun
 # the fluid's written times, for plot.py's flow figures

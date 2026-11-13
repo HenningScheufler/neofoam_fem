@@ -46,6 +46,7 @@ __all__ = [
     "Material",
     "MechanicalBC",
     "MechanicalSettings",
+    "OutputSettings",
     "Pressure",
     "Rectangle",
     "SolidCase",
@@ -357,6 +358,16 @@ class MechanicalSettings(Io):
     linear_solver: Literal["direct", "iterative"] = "direct"
 
 
+class OutputSettings(Io):
+    """The VTKHDF output of a region: NeoFOAM's ``vtkhdf_writer``.
+
+    ``parallel``: one file, one part per process; ``files``: a file per ``group`` of
+    processes (``node``, ``process`` or ``k`` ranks) and an index that reads as one."""
+
+    writer: Literal["parallel", "files"] = "parallel"
+    group: Union[Literal["node", "process"], Annotated[int, Field(gt=0)]] = "node"
+
+
 class SolidCase(Io):
     """A solid region: mesh, material, and optional thermal and mechanical problems.
 
@@ -367,6 +378,7 @@ class SolidCase(Io):
     material: Material = ALUMINIUM
     thermal: Optional[ThermalSettings] = None
     mechanical: Optional[MechanicalSettings] = None
+    output: OutputSettings = OutputSettings()
 
     @model_validator(mode="after")
     def _check(self) -> "SolidCase":
