@@ -12,7 +12,8 @@ FoamFile
     class       dictionary;
     object      decomposeParDict;
 }
-// PARALLEL=<n> ./Allrun decomposes into n (a copy with numberOfSubdomains n)
+// ./Allrun decomposes into the fluid's processes in system/controlDict.yaml (a copy with
+// numberOfSubdomains set to them)
 
 numberOfSubdomains 2;
 

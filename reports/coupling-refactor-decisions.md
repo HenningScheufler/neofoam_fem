@@ -593,7 +593,7 @@ couplings:
   | Mean tip deflection | 3.48e-4 m | 3.41e-4 m (static) | 3 % |
   | Overshoot | 2.06× static | | |
 
-- **`examples/perpendicular_flap/`:** the fluid case files from `feat/fsi` with the coupled entry; `solid.yaml`; `coupling.yaml`; `Allrun`/`Allclean`/`README.md`. `run.py` is multiRun plus an execution observer that writes `results/probes.csv` per step. `plot.py` makes the figures. `compare_acceleration.py` (`COMPARE=1`) runs the Aitken and tight-convergence variants.
+- **`examples/perpendicular_flap/`:** the fluid case files from `feat/fsi` with the coupled entry; `solid.yaml`; `coupling.yaml`; `Allrun`/`Allclean`/`README.md`. `run.py` is multiRun plus an execution observer that writes `results/probes.csv` per step. `plot.py` makes the figures. `compare_acceleration.py` (`./Allcompare`) runs the Aitken and tight-convergence variants.
 
 **Results** (5 s, 500 steps, **69 s wall**, peak RSS 0.40 GB, `OMP_NUM_THREADS=1`)
 

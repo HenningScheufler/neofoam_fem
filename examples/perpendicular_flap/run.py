@@ -10,9 +10,10 @@ Writes ``results/probes.csv``, one row per time step after its coupling converge
   faces (per metre of depth);
 - ``iterations``, ``converged``: the coupling iterations of the step (the final one included).
 
-Run by ./Allrun (OpenFOAM sourced). Under ``mpirun`` (``PARALLEL=<n> ./Allrun``) every process
-probes its part: rank 0 gathers the parts, sums the force and takes the mean over the top
-side's points, a point that processes share once (by its coordinates).
+Run by ./Allrun (OpenFOAM sourced). Under ``mpirun`` (``processes`` in
+``system/controlDict.yaml``) every process probes its part: rank 0 gathers the parts, sums
+the force and takes the mean over the top side's points, a point that processes share once
+(by its coordinates).
 """
 
 import csv

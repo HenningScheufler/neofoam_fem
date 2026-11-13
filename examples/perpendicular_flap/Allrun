@@ -4,64 +4,54 @@ cd "${0%/*}" || exit                                # Run from this directory
 # Fluid-structure interaction after preCICE's perpendicular-flap tutorial (NeoFOAM feat/fsi's
 # tutorials/perpendicularFlap): laminar channel flow on a moving mesh (NeoFOAM's
 # incompressibleFluid, OpenFOAM through pybFoam) around an elastic flap (neofoam_mechanics'
-# fenicsxSolid, dynamic linear elasticity). multiRun couples them natively in one process,
-# each region on a thread of its own: serial implicit, IQN-ILS (system/coupling.yaml).
+# fenicsxSolid, dynamic linear elasticity). multiRun couples them natively: serial implicit,
+# IQN-ILS (system/coupling.yaml).
+#
+# Every option is in the case files:
+#   system/controlDict.yaml  endTime; each participant's processes, e.g.
+#                            fluid: {solver: incompressibleFluid, processes: 2}. A fluid on
+#                            n > 1 is decomposed into n (fluid/system/decomposeParDict, its
+#                            numberOfSubdomains set to n), and multiRun runs under mpirun
+#                            on the processes' sum.
+#   solid/constant/solid.yaml  output: {writer: parallel | files, group: node | process | <k>}
+# ./Allcompare [--strong] afterwards runs the acceleration variants.
 #
 # Needs neofoam with pybFoam's mesh motion API in this project's pixi environment
 # (pixi run install-neofoam-local; then install-precice-algorithms for IQN-ILS).
-# COMPARE=1 also runs compare_acceleration.py's Aitken and tight variants (about 3 min more);
-# STRONG=1 with it also the strongly coupled variants (about 3 min more).
-# END_TIME=<s> runs a shorter case (default: system/controlDict.yaml's 5 s; the file is put back).
-# PARALLEL=<n> decomposes the fluid into n parts (fluid/system/decomposeParDict, scotch) and
-# runs multiRun under mpirun on n + 1 processes: the fluid on n, the flap on one.
-# SOLID_PARALLEL=<m> (with PARALLEL) puts the flap on m processes (dolfinx partitions it).
-# SOLID_WRITER=files writes the flap's results a file per SOLID_GROUP (node, the default;
-# process; or <k> processes) to solid/results/solid/, solid/results/solid.vtkhdf the index
-# (solid.yaml's output; the default is one file, one part per process).
 ./Allclean
 . "$HOME/OpenFOAM/OpenFOAM-v2406/etc/bashrc" || true
 pixi="pixi run --manifest-path ../../pixi.toml"
 
+# each participant's processes, from system/controlDict.yaml (default 1)
+processes() {
+    $pixi python -c "import sys, yaml
+p = yaml.safe_load(open('system/controlDict.yaml'))['participants'][sys.argv[1]]
+print(p.get('processes', 1) if isinstance(p, dict) else 1)" "$1"
+}
+nFluid=$(processes fluid) || exit 1
+nSolid=$(processes solid) || exit 1
+
 cp -r fluid/0.orig fluid/0
 blockMesh -case fluid > log.blockMesh 2>&1 || exit 1
-if [ -n "$END_TIME$PARALLEL" ]; then
-    cp system/controlDict.yaml system/controlDict.yaml.orig
-fi
-if [ -n "$SOLID_WRITER" ]; then
-    cp solid/constant/solid.yaml solid/constant/solid.yaml.orig
-    echo "output: {writer: $SOLID_WRITER, group: ${SOLID_GROUP:-node}}" >> solid/constant/solid.yaml
-fi
-if [ -n "$END_TIME" ]; then
-    sed -i "s/^endTime:.*/endTime: $END_TIME/" system/controlDict.yaml
-fi
 launch=""
-if [ -n "$PARALLEL" ]; then
-    sed "s/^numberOfSubdomains .*/numberOfSubdomains $PARALLEL;/" fluid/system/decomposeParDict \
+if [ "$nFluid" -gt 1 ]; then
+    sed "s/^numberOfSubdomains .*/numberOfSubdomains $nFluid;/" fluid/system/decomposeParDict \
         > fluid/system/decomposeParDict.parallel
     decomposePar -case fluid -decomposeParDict system/decomposeParDict.parallel \
         > log.decomposePar 2>&1 || exit 1
-    sed -i -e "s/^  fluid: .*/  fluid: {solver: incompressibleFluid, processes: $PARALLEL}/" \
-        -e "s/^  solid: .*/  solid: {solver: fenicsxSolid, processes: ${SOLID_PARALLEL:-1}}/" system/controlDict.yaml
-    launch="mpirun -np $((PARALLEL + ${SOLID_PARALLEL:-1}))"
+fi
+if [ $((nFluid + nSolid)) -gt 2 ]; then
+    launch="mpirun -np $((nFluid + nSolid))"
 fi
 
 # multiRun (run.py probes the flap tip and the coupling iterations every time step into
 # results/probes.csv). FOAM_SIGFPE off: OpenFOAM's FPE trap would abort on a benign denormal.
 FOAM_SIGFPE=false /usr/bin/time -f "multiRun wall=%e s peak_rss_KB=%M" \
-    $pixi $launch python run.py > log.multiRun 2>&1
-status=$?
-[ -f system/controlDict.yaml.orig ] && mv system/controlDict.yaml.orig system/controlDict.yaml
-[ -f solid/constant/solid.yaml.orig ] && mv solid/constant/solid.yaml.orig solid/constant/solid.yaml
-[ $status -eq 0 ] || exit 1
+    $pixi $launch python run.py > log.multiRun 2>&1 || exit 1
 tail -2 log.multiRun
 # the fluid's written times, for plot.py's flow figures
-if [ -n "$PARALLEL" ]; then
+if [ "$nFluid" -gt 1 ]; then
     reconstructPar -case fluid > log.reconstructPar 2>&1 || exit 1
-fi
-# COMPARE=1: also Aitken and tighter convergence (results/variants), for the iteration figure;
-# STRONG=1: also the strongly coupled variants
-if [ -n "$COMPARE" ]; then
-    $pixi python compare_acceleration.py ${STRONG:+--strong} | tee log.compare || exit 1
 fi
 $pixi python plot.py | tee log.plot
 #------------------------------------------------------------------------------

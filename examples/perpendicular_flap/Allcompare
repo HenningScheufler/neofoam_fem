@@ -1,0 +1,11 @@
+#!/bin/sh
+cd "${0%/*}" || exit                                # Run from this directory
+#------------------------------------------------------------------------------
+# After ./Allrun: the acceleration variants (Aitken, a tighter convergence; about 3 min) into
+# results/variants, for plot.py's iteration figure. --strong: the strongly coupled variants
+# instead (about 3 min).
+. "$HOME/OpenFOAM/OpenFOAM-v2406/etc/bashrc" || true
+pixi="pixi run --manifest-path ../../pixi.toml"
+$pixi python compare_acceleration.py "$@" | tee log.compare || exit 1
+$pixi python plot.py | tee log.plot
+#------------------------------------------------------------------------------

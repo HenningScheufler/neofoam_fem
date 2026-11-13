@@ -12,13 +12,20 @@ bindings (`fluidStructure.cpp`) and NeoFOAM's `linearElasticity`. Here:
 - `multiRun` couples them in one process, each region on a thread of its own.
 
 ```sh
-./Allrun               # about 55 s for the 5 s; END_TIME=1 ./Allrun for a shorter run
-PARALLEL=2 ./Allrun    # the fluid decomposed into 2 (scotch), under mpirun on 3 processes
-PARALLEL=2 SOLID_PARALLEL=2 ./Allrun   # and the flap on 2, under mpirun on 4
-COMPARE=1 ./Allrun     # also Aitken and a tighter convergence (about 3 min more)
-COMPARE=1 STRONG=1 ./Allrun   # and the strongly coupled variants (about 3 min more)
+./Allrun               # about 55 s for the 5 s
+./Allcompare           # then Aitken and a tighter convergence (about 3 min)
+./Allcompare --strong  # or the strongly coupled variants (about 3 min)
 ./Allclean
 ```
+
+All options are in the case files:
+
+| Option | File | Entry |
+|---|---|---|
+| end time | `system/controlDict.yaml` | `endTime: 1.0` |
+| fluid on n processes | `system/controlDict.yaml` | `fluid: {solver: incompressibleFluid, processes: 2}` |
+| flap on m processes | `system/controlDict.yaml` | `solid: {solver: fenicsxSolid, processes: 2}` |
+| flap output | `solid/constant/solid.yaml` | `output: {writer: files, group: node}` |
 
 Needs neofoam built with the local pybFoam (`pixi run install-neofoam-local`) and
 `neofoam.precice_algorithms` for IQN-ILS (`pixi run install-precice-algorithms`).
@@ -110,15 +117,15 @@ constant relaxation's.
 
 ## The fluid on several processes
 
-`PARALLEL=<n> ./Allrun` decomposes the fluid into n parts (`decomposePar` with a copy of
+With `fluid: {solver: incompressibleFluid, processes: n}` in `system/controlDict.yaml`,
+`./Allrun` decomposes the fluid into n parts (`decomposePar` with a copy of
 `fluid/system/decomposeParDict`, numberOfSubdomains n) and runs multiRun under `mpirun` on
-n + 1 processes: the fluid on n (`processes: n` in `system/controlDict.yaml`, put back
-after the run), the flap on one. The coupling stays native: the fluid's root process gathers
+n + 1 processes: the fluid on n, the flap on one. The coupling stays native: the fluid's root process gathers
 the flap patch from its processes, a patch point that processes share once (by its
 coordinates), and scatters the displacement it receives back to each. `run.py` merges the
 processes' probes on rank 0; `reconstructPar` gives `plot.py` the fluid's times.
 
-| 5 s | serial | `PARALLEL=2` | `PARALLEL=4` |
+| 5 s | serial | fluid on 2 | fluid on 4 |
 |---|---|---|---|
 | tip x at 0.75 s [m] | 0.194697 | 0.194705 | 0.194697 |
 | period (peaks and troughs) [s] | 1.6206 | 1.6206 | 1.6206 |
@@ -135,14 +142,14 @@ merged in every pass. The differences stem from the decomposed pressure solve
 
 ## The flap on several processes too
 
-`PARALLEL=<n> SOLID_PARALLEL=<m> ./Allrun` also puts the flap on m processes (`processes: m`;
-mpirun on n + m). dolfinx partitions the flap's mesh over the region's communicator (multiRun's
+`solid: {solver: fenicsxSolid, processes: m}` also puts the flap on m processes (mpirun on
+n + m). dolfinx partitions the flap's mesh over the region's communicator (multiRun's
 split of the world, not `MPI_COMM_WORLD`); each process sends the flap-patch dofs it owns, no
 ghost, so no point reaches the fluid twice (NeoFOAM's coordinate dedup finds nothing to
 merge). The fluid's root gets the solid root's gathered patch. Each process writes its own
 part of `solid/results/solid.vtkhdf`; `run.py` takes the tip from the process that owns it.
 
-| 5 s | serial | `PARALLEL=2 SOLID_PARALLEL=2` |
+| 5 s | serial | fluid on 2, flap on 2 |
 |---|---|---|
 | tip x at 0.75 s [m] | 0.194697 | 0.194705 |
 | period (peaks and troughs) [s] | 1.6206 | 1.6206 |
@@ -151,10 +158,10 @@ part of `solid/results/solid.vtkhdf`; `run.py` takes the tip from the process th
 | max \|tip x - serial\| over 5 s [m] | | 1.6e-4 (at 4.61 s) |
 | wall [s] | 53.5 | 54.6 |
 
-The results are those of `PARALLEL=2` (the solid's partition changes nothing visible; the
+The results are those of the fluid on 2 (the solid's partition changes nothing visible; the
 differences come from the fluid's decomposed pressure solve). The flap (4 x 26 P2 cells) is
 too small to gain from two processes: the run takes as long as the serial one, longer than
-`PARALLEL=2` alone (47.5 s).
+the fluid on 2 alone (47.5 s).
 
 ## Deviations from preCICE's case
 
