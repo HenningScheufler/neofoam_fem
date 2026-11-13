@@ -47,7 +47,10 @@ pyyaml = ">=6"
 typer = "*"
 foamlib = "*"
 pyvis = ">=0.3.2"
-h5py = "<=3.14.0"
+# parallel HDF5: NeoFOAM's VTKHDF writer writes every rank's part into one file through
+# h5py's mpio driver (it requires an MPI build), against the env's OpenMPI
+h5py = { version = "<=3.14.0", build = "mpi_openmpi*" }
+hdf5 = { version = "*", build = "mpi_openmpi*" }
 pytest = "*"
 # build deps of neofoam/pybFoam (built with the system compiler that built OpenFOAM)
 cmake = ">=3.22,<4"
