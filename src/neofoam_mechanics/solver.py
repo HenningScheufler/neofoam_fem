@@ -50,22 +50,7 @@ def run_multi_region(argv: list[str]) -> Any:
     return multi_run.run()
 
 
-def exit_now(status: int = 0) -> None:
-    """End the process at once, stdout and stderr flushed, without the interpreter's teardown.
-
-    With an OpenFOAM region beside fenicsxSolid, mpi4py (dolfinx) initialized MPI, yet OpenFOAM
-    finalizes it as its objects go, and a dolfinx or PETSc object freed after that aborts the
-    process ("MPI_Comm_free() ... after MPI_FINALIZE"). Every result is written by then.
-    """
-    import sys
-
-    sys.stdout.flush()
-    sys.stderr.flush()
-    os._exit(status)
-
-
 if __name__ == "__main__":
     import sys
 
     run_multi_region(sys.argv)
-    exit_now()

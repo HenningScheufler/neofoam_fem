@@ -292,7 +292,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    from neofoam_mechanics.solver import exit_now
-
     main()
-    exit_now()

@@ -61,6 +61,7 @@ from neofoam.framework.types import OperationMetadata, Schedule
 from neofoam.io import YAML, IOStrategy
 from neofoam.solver.regions import NearWallTemperature, WallDisplacement, WallTraction
 
+from neofoam_mechanics import _mpi
 from neofoam_mechanics.io import CoupledConduction, CoupledForce, SolidCase
 
 __all__ = ["ControlDictConfig", "coupled_ports", "fenicsxSolid", "load_case", "run"]
@@ -303,6 +304,7 @@ def create_init(case_dir: Optional[Path] = None, region: Optional[str] = None) -
 
 fenicsxSolid = Solver("fenicsxSolid")
 fenicsxSolid.config(ControlDictConfig)
+fenicsxSolid.on_instantiate = _mpi.start
 
 
 @fenicsxSolid.initializer
@@ -310,6 +312,7 @@ def initialize(self: Any) -> Context:
     """Initialize the runtime's region (the whole case when it has none) and its ports."""
     init = create_init(region=self.region)
     ctx = init.run()
+    _mpi.release_at_exit(ctx)
     self.core_models = init.core_models
     ports = coupled_ports(ctx.models["solid"].region) if self.coupling is not None else {}
     ctx.models["coupling"] = Participant(self.coupling, SolidGeometry(ports))

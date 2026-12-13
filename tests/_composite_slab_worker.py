@@ -1,14 +1,11 @@
 """Run the composite slab of ``test_region_coupling`` in the working directory; print what the
 test checks as a JSON line prefixed ``#RESULT``.
 
-A subprocess: OpenFOAM (heatConductionNeoN) finalizes MPI as its objects go, although mpi4py
-(dolfinx) initialized it, and a dolfinx object freed afterwards aborts the process. So the
-worker ends with ``os._exit`` once its result is out.
+A subprocess: MPI, shared by OpenFOAM (heatConductionNeoN) and dolfinx, ends with the process,
+and the test checks that it ends without an abort.
 """
 
 import json
-import os
-import sys
 import threading
 from typing import Any
 
@@ -47,5 +44,3 @@ def main() -> dict[str, Any]:
 
 if __name__ == "__main__":
     print("#RESULT " + json.dumps(main()), flush=True)
-    sys.stderr.flush()
-    os._exit(0)
