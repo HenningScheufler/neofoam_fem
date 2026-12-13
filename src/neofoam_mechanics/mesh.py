@@ -113,9 +113,21 @@ def read_msh(
     path: Path | str, gdim: int = 3, scale: float = 1.0, comm: MPI.Comm = MPI.COMM_WORLD
 ) -> SolidMesh:
     """Read a gmsh ``.msh``; physical groups of dimension ``gdim - 1`` become patches."""
+    import gmsh
     from dolfinx.io import gmsh as dgmsh
 
-    data = dgmsh.read_from_msh(str(path), comm, 0, gdim=gdim)
+    # dolfinx's read_from_msh starts gmsh with its Ctrl-C handler, which Python installs on
+    # the main thread only; a multiRun region reads its mesh on a thread of its own
+    if comm.rank == 0:
+        gmsh.initialize(interruptible=False)
+        try:
+            gmsh.model.add("Mesh from file")
+            gmsh.merge(str(path))
+            data = dgmsh.model_to_mesh(gmsh.model, comm, 0, gdim=gdim)
+        finally:
+            gmsh.finalize()
+    else:
+        data = dgmsh.model_to_mesh(gmsh.model, comm, 0, gdim=gdim)
     msh = data.mesh
     if scale != 1.0:
         msh.geometry.x[:] *= scale
