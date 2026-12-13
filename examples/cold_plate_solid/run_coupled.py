@@ -1,7 +1,8 @@
 """Coupled run (conjugate heat transfer) of a 2D section of the cold plate in NeoFOAM's
-multiRun: the coolant channel (NeoN ``incompressibleFluidNeoN``, laminar, with its energy
-equation) under the plate above it (neofoam_mechanics ``fenicsxSolid``, steady conduction),
-coupled through ``coupledConduction`` (Robin-Robin, nearest-neighbour, IQN-ILS).
+multiRun: the coolant channel (NeoN ``incompressibleFluidNeoN``, laminar, with the energy
+equation of its Boussinesq model, no gravity) under the plate above it (neofoam_mechanics
+``fenicsxSolid``, steady conduction), coupled Robin-Robin (the fluid's ``coupledMixed``
+against the plate's ``coupledConduction``, nearest-neighbour, IQN-ILS).
 
 From the coupled interface it derives the CFD heat transfer coefficient along the channel,
 ``h(x) = q(x) / (T_wall(x) - T_b(x))`` with the bulk temperature from the coolant's energy
@@ -14,7 +15,6 @@ balance, and writes it to ``results/cfd_interface.json`` for ``run_one_way.py`` 
 import json
 import shutil
 import subprocess
-import sys
 import time
 from pathlib import Path
 
@@ -91,7 +91,7 @@ boundaryField
 """,
     )
     foam(
-        CASE / "0/fluid/p",
+        CASE / "0/fluid/p_rgh",
         "volScalarField",
         """
 dimensions [0 2 -2 0 0 0 0];
@@ -99,11 +99,25 @@ internalField uniform 0;
 boundaryField
 {
     outlet { type fixedValue; value uniform 0; }
-    "(inlet|interface|bottom)" { type zeroGradient; }
+    "(inlet|interface|bottom)" { type fixedFluxPressure; value uniform 0; }
     frontAndBack { type empty; }
 }
 """,
     )
+    for name, dimensions in (("p", "[0 2 -2 0 0 0 0]"), ("alphat", "[0 2 -1 0 0 0 0]")):
+        foam(
+            CASE / f"0/fluid/{name}",
+            "volScalarField",
+            f"""
+dimensions {dimensions};
+internalField uniform 0;
+boundaryField
+{{
+    ".*" {{ type calculated; value uniform 0; }}
+    frontAndBack {{ type empty; }}
+}}
+""",
+        )
     foam(
         CASE / "0/fluid/T",
         "volScalarField",
@@ -113,21 +127,23 @@ internalField uniform {T_in};
 boundaryField
 {{
     inlet {{ type fixedValue; value uniform {T_in}; }}
-    interface {{ type coupledConduction; value uniform {T_in}; }}
+    interface {{ type calculated; coupled coupledMixed; value uniform {T_in}; }}
     "(outlet|bottom)" {{ type zeroGradient; }}
     frontAndBack {{ type empty; }}
 }}
 """,
     )
+    # the energy equation is the Boussinesq model's: k = rho cp nu / Pr
     foam(
         CASE / "constant/fluid/transportProperties",
         "dictionary",
-        f"transportModel Newtonian;\nnu [0 2 -1 0 0 0 0] {NU};\n",
+        f"transportModel Newtonian;\nnu [0 2 -1 0 0 0 0] {NU};\nbeta 0;\nTRef {T_in};\n"
+        f"Pr {RHO * CP * NU / K_WATER};\nPrt 0.85;\nrho {RHO};\ncp {CP};\n",
     )
     foam(
-        CASE / "constant/fluid/thermalProperties",
-        "dictionary",
-        f"rho {RHO};\ncp {CP};\nk {K_WATER};\nheatSource 0;\n",
+        CASE / "constant/fluid/g",
+        "uniformDimensionedVectorField",
+        "dimensions [0 1 -2 0 0 0 0];\nvalue (0 0 0);\n",
     )
     make_section(CASE / "constant/plate/section.msh", g)
     yaml_file(
@@ -152,35 +168,54 @@ boundaryField
             "writeControl": "timeStep",
             "writeInterval": int(round(end / dt / 2)),
             "writePrecision": 10,
-            "regionSolvers": {"fluid": "incompressibleFluidNeoN", "plate": "fenicsxSolid"},
+            "participants": {"fluid": "incompressibleFluidNeoN", "plate": "fenicsxSolid"},
         },
+    )
+    foam(
+        CASE / "system/controlDict",
+        "dictionary",
+        f"""
+application multiRun; startFrom startTime; startTime 0; stopAt endTime; endTime {end};
+deltaT {dt}; writeControl timeStep; writeInterval {int(round(end / dt / 2))}; purgeWrite 0;
+writeFormat ascii; writePrecision 10; writeCompression off; timeFormat general;
+timePrecision 6; runTimeModifiable false; adjustTimeStep no;
+""",
     )
     yaml_file(
-        CASE / "system/regionCoupling.yaml",
+        CASE / "system/coupling.yaml",
         {
-            "interface": {"fluid": {"patch": "interface"}, "plate": {"patch": "interface"}},
-            "scheme": "serial",
-            "mapping": {"type": "nearest-neighbor"},
-            "acceleration": {
-                "type": "IQN-ILS",
-                "initialRelaxation": 0.5,
-                "maxUsedIterations": 20,
-                "timeWindowsReused": 5,
-            },
-            "convergence": [{"type": "relative", "data": "T", "limit": 1e-6}],
-            "maxIterations": 30,
+            "exchanges": [
+                {
+                    "name": "interface",
+                    "ports": {"fluid": "interface", "plate": "interface"},
+                    "mapping": "nearest-neighbor",
+                }
+            ],
+            "couplings": [
+                {
+                    "name": "cht",
+                    "scheme": "serial",
+                    "maxIterations": 30,
+                    "exchanges": [
+                        {
+                            "name": "interface",
+                            "acceleration": {
+                                "type": "iqn-ils",
+                                "initial-relaxation": 0.5,
+                                "max-used-iterations": 20,
+                                "time-windows-reused": 5,
+                                "data": ["T"],
+                            },
+                        }
+                    ],
+                    "convergence": [{"type": "relative", "data": "T", "limit": 1e-6}],
+                    "wraps": {
+                        "fluid": {"operations": ["inner_loop"]},
+                        "plate": {"operations": ["solve_solid"]},
+                    },
+                }
+            ],
         },
-    )
-    subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            "from pathlib import Path; from neofoam.solver."
-            "heatConductionNeoN.configs import write_foam_control_dict; "
-            "write_foam_control_dict(Path('.'))",
-        ],
-        cwd=CASE,
-        check=True,
     )
     with open(CASE / "log.blockMesh", "w") as log:
         subprocess.run(["blockMesh", "-region", "fluid"], cwd=CASE, stdout=log, check=True)
@@ -188,14 +223,24 @@ boundaryField
 
 
 def main() -> None:
+    from neofoam.framework.execution_observer import ExecutionObserver, observe
+
     from neofoam_mechanics.solver import run_multi_region
+
+    # each time step's coupling iterations, the final one included (on the leader's thread)
+    iterations: list[int] = []
+
+    class Iterations(ExecutionObserver):
+        def coupling_finished(self, coupling: object, outcome: object) -> None:
+            iterations.append(outcome.iterations)  # type: ignore[attr-defined]
 
     design = PlateDesign()
     setup(design)
     t0 = time.perf_counter()
-    ctx = run_multi_region(["neofoam-mechanics", "-case", str(CASE)])
+    with observe(Iterations()):
+        contexts = run_multi_region(["neofoam-mechanics", "-case", str(CASE)])
     seconds = time.perf_counter() - t0
-    plate = ctx.models["regions"]["plate"][1].models["solid"].region
+    plate = contexts["plate"].models["solid"].region
     side = plate.thermal_interface("interface")
     order = np.argsort(side.coordinates()[:, 0])
     x = side.coordinates()[order, 0]
@@ -206,7 +251,6 @@ def main() -> None:
     Q = np.concatenate([[0.0], np.cumsum(0.5 * (q[1:] + q[:-1]) * np.diff(x))])
     T_b = design.T_in + Q / m_dot_cp
     h = q / np.maximum(T_wall - T_b, 1e-3)
-    iterations = ctx.models["coupling"].iterations
     summary = {
         "design": design.model_dump(),
         "seconds": seconds,
@@ -242,4 +286,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    from neofoam_mechanics.solver import exit_now
+
     main()
+    exit_now()
