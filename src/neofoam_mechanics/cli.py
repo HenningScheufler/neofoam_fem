@@ -68,9 +68,11 @@ def main(argv: list[str] | None = None) -> None:
     if argv and argv[0] in ("region", "multirun"):
         from neofoam_mechanics import solver
 
-        run = solver.run if argv[0] == "region" else solver.run_multi_region
-        run(["neofoam-mechanics", *argv[1:]])
-        return
+        if argv[0] == "region":
+            solver.run(["neofoam-mechanics", *argv[1:]])
+            return
+        solver.run_multi_region(["neofoam-mechanics", *argv[1:]])
+        solver.exit_now()
     args = parser.parse_args(argv)
     if args.command == "solve":
         _solve(args)
