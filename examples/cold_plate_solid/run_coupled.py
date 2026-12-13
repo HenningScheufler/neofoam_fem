@@ -225,6 +225,8 @@ timePrecision 6; runTimeModifiable false; adjustTimeStep no;
 def main() -> None:
     from neofoam.framework.execution_observer import ExecutionObserver, observe
 
+    from neofoam_mechanics.region import coupled_ports, load_case
+    from neofoam_mechanics.solid import SolidRegion
     from neofoam_mechanics.solver import run_multi_region
 
     # each time step's coupling iterations, the final one included (on the leader's thread)
@@ -236,6 +238,10 @@ def main() -> None:
 
     design = PlateDesign()
     setup(design)
+    # the plate's forms (its coupled ports' too), compiled here on the main thread into
+    # dolfinx's JIT cache: cffi changes the working directory while it compiles, which on the
+    # plate's region thread would move the fluid region's relative paths
+    coupled_ports(SolidRegion(load_case(CASE, "plate"), case_dir=CASE))
     t0 = time.perf_counter()
     with observe(Iterations()):
         contexts = run_multi_region(["neofoam-mechanics", "-case", str(CASE)])
