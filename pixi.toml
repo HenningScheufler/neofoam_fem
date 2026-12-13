@@ -6,9 +6,11 @@ platforms = ["linux-64"]
 version = "0.1.0"
 
 [activation.env]
-# The NeoFOAM checkout built by install-neofoam: a local clone of the multiphysics (feat/fsi)
-# branch with feat/plugin-entry-points merged (pixi run clone-neofoam), never the worktrees.
-NEOFOAM_SRC = "$PIXI_PROJECT_ROOT/ext/NeoFOAM"
+# The NeoFOAM checkout built by install-neofoam: a local clone of the 0.4 stack's top branch
+# pr04/9-precice-fsi (pixi run clone-neofoam), never the worktrees. Its NeoN is the checkout
+# NEOFOAM_NEON_DIR.
+NEOFOAM_SRC = "$PIXI_PROJECT_ROOT/ext/NeoFOAM-pr04"
+NEOFOAM_NEON_DIR = "${NEOFOAM_NEON_DIR:-$PIXI_PROJECT_ROOT/../NeoFOAM/.claude/worktrees/ms-work/neon-vtkhdf}"
 # System OpenFOAM (Int32, system OpenMPI 4) that NeoFOAM and pybFoam link against.
 FOAM_BASHRC = "$HOME/OpenFOAM/OpenFOAM-v2406/etc/bashrc"
 # One thread per process: MUMPS/OpenBLAS threads in the dolfinx solves oversubscribe the cores
@@ -63,13 +65,14 @@ install-plugin = 'pip install -e . --no-build-isolation --no-deps'
 test = { cmd = '''bash -c 'source "$FOAM_BASHRC" 2>/dev/null || true; $CAPPED pytest -v' ''', depends-on = ["install-plugin"] }
 test-neofoam = { cmd = '''bash -c 'source "$FOAM_BASHRC" 2>/dev/null || true; $CAPPED pytest -v -m neofoam' ''', depends-on = ["install-plugin"] }
 test-fem = { cmd = "$CAPPED pytest -v -m 'not neofoam'", depends-on = ["install-plugin"] }
-# A local clone of NeoFOAM's multiphysics branch (feat/fsi) in ext/NeoFOAM; the NeoFOAM
-# repository and its worktrees are only read.
-clone-neofoam = '''test -d "$NEOFOAM_SRC" || git clone --no-hardlinks --branch feat/fsi \
+# A local clone of NeoFOAM's pr04/9-precice-fsi in ext/NeoFOAM-pr04; the NeoFOAM repository
+# and its worktrees are only read.
+clone-neofoam = '''test -d "$NEOFOAM_SRC" || git clone --no-hardlinks --branch pr04/9-precice-fsi \
   "$PIXI_PROJECT_ROOT/../NeoFOAM" "$NEOFOAM_SRC"'''
 
-# Builds pybFoam and neofoam out of source into build/neofoam, CUDA off, against the system
-# OpenFOAM v2406 (sourced here) with the system compiler that built it (as the stack's
+# Builds neofoam (pybFoam bundled) out of source into build/neofoam, CUDA off, NeoN from
+# $NEOFOAM_NEON_DIR, with neofoam.precice_algorithms (IQN-ILS), against the system OpenFOAM
+# v2406 (sourced here) with the system compiler that built it (as the stack's
 # fenicsx/pixi.toml does). Re-run after C++ changes in $NEOFOAM_SRC.
 [tasks.install-neofoam]
 args = [{ arg = "cc", default = "/usr/bin/cc" }, { arg = "cxx", default = "/usr/bin/c++" }]
@@ -78,13 +81,13 @@ cmd = '''systemd-run --user --scope --quiet -p MemoryMax=12G -p MemorySwapMax=0 
   /usr/bin/time -f "install-neofoam peak_rss_KB=%M wall=%e s" \
   bash -c 'set -e; source "$FOAM_BASHRC" || true; \
   export CC={{ cc }} CXX={{ cxx }} CMAKE_GENERATOR=Ninja CMAKE_BUILD_PARALLEL_LEVEL=8 MAKEFLAGS=-j8; \
-  pip install --no-build-isolation --no-deps "pybFoam>=0.5.3,<0.6"; \
   pip install --no-build-isolation --no-deps "$NEOFOAM_SRC" -v \
     --config-settings=build-dir="$PIXI_PROJECT_ROOT/build/neofoam" \
-    --config-settings=build-tool-args=-j8 \
     --config-settings=cmake.define.CPM_USE_LOCAL_PACKAGES=OFF \
     --config-settings=cmake.define.Kokkos_ENABLE_CUDA=OFF \
-    --config-settings=cmake.define.NEOFOAM_WITH_MPI=ON' '''
+    --config-settings=cmake.define.NEOFOAM_WITH_MPI=ON \
+    --config-settings=cmake.define.NEOFOAM_NEON_DIR="$NEOFOAM_NEON_DIR" \
+    --config-settings=cmake.define.NEOFOAM_WITH_PRECICE_ALGORITHMS=ON' '''
 depends-on = ["clone-neofoam"]
 
 # The cold plate example, one job at a time, each under the memory cap of $CAPPED.
