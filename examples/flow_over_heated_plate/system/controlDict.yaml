@@ -1,11 +1,10 @@
 # The preCICE case's time window (0.01 s) and end time (1 s); one time step per
-# coupling window. The fluid region writes this file out as the system/controlDict
-# that Foam::Time (and blockMesh) reads.
+# coupling window. system/controlDict holds the same times for Foam::Time (and blockMesh).
 endTime: 1.0
 deltaT: 0.01
 writeControl: timeStep
 writeInterval: 20
 writePrecision: 10
-regionSolvers:
+participants:
   fluid: incompressibleFluidNeoN
   solid: fenicsxSolid

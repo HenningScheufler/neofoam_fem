@@ -1,18 +1,26 @@
-# The plate's top (solid patch top) under the channel (fluid patch interface),
+# The plate's top (solid patch ymax) under the channel (fluid patch interface),
 # coupled by multiRun in one process with a Robin condition on both sides
-# (coupledConduction in 0/fluid/T and 0/solid/T.yaml). Serial: the fluid solves
-# first, as preCICE's participants first="Fluid"; the convergence limit and
+# (coupledMixed in 0/fluid/T, coupledConduction in constant/solid/solid.yaml). Serial: the
+# fluid solves first, as preCICE's participants first="Fluid"; the convergence limit and
 # maxIterations are the preCICE case's. IQN-ILS instead of its Aitken.
-interface:
-  fluid: {patch: interface}
-  solid: {patch: ymax}
-scheme: serial
-mapping: {type: nearest-neighbor}
-acceleration:
-  type: IQN-ILS
-  initialRelaxation: 0.5
-  maxUsedIterations: 10
-  timeWindowsReused: 5
-convergence:
-  - {type: relative, data: T, limit: 1.0e-5}
-maxIterations: 30
+exchanges:
+  - name: interface
+    ports: {fluid: interface, solid: ymax}
+    mapping: nearest-neighbor
+couplings:
+  - name: cht
+    scheme: serial
+    maxIterations: 30
+    exchanges:
+      - name: interface
+        acceleration:
+          type: iqn-ils
+          initial-relaxation: 0.5
+          max-used-iterations: 10
+          time-windows-reused: 5
+          data: [T]   # kDelta follows: the conductances do not change between iterations
+    convergence:
+      - {type: relative, data: T, limit: 1.0e-5}
+    wraps:
+      fluid: {operations: [inner_loop]}
+      solid: {operations: [solve_solid]}

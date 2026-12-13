@@ -28,7 +28,8 @@ boundaryField
     // Robin coupled to the solid's top; the value is the initial wall temperature.
     interface
     {
-        type            coupledConduction;
+        type            calculated;
+        coupled         coupledMixed;
         value           uniform 300;
     }
     "(outlet|top|slip-bottom|bottom)"

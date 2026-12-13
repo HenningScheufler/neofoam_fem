@@ -21,7 +21,7 @@ examples/*/results/
 ext/
 examples/*/reference/
 examples/flow_over_heated_plate/log.*
-examples/flow_over_heated_plate/system/controlDict
+examples/flow_over_heated_plate/postProcessing/
 examples/flow_over_heated_plate/constant/fluid/polyMesh/
 examples/flow_over_heated_plate/[1-9]*/
 examples/flow_over_heated_plate/0.*/

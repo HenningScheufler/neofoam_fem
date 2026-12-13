@@ -19,16 +19,13 @@ dimensions      [0 2 -2 0 0 0 0];
 
 internalField   uniform 0;
 
+// p = p_rgh + rho g h (Boussinesq), computed
 boundaryField
 {
-    outlet
+    ".*"
     {
-        type            fixedValue;
+        type            calculated;
         value           uniform 0;
-    }
-    "(inlet|top|slip-bottom|bottom|interface)"
-    {
-        type            zeroGradient;
     }
     frontAndBack
     {

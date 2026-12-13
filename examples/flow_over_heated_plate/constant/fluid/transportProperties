@@ -19,4 +19,13 @@ FoamFile
 transportModel  Newtonian;
 nu              [0 2 -1 0 0 0 0] 2e-4;
 
+// The energy equation (Boussinesq model): k = rho cp nu / Pr = 1 * 5000 * 2e-4 / 0.01 = 100,
+// the preCICE case's fluid (Cp 5000).
+beta            3.3333333e-3;
+TRef            300;
+Pr              0.01;
+Prt             0.85;
+rho             1;
+cp              5000;
+
 // ************************************************************************* //
