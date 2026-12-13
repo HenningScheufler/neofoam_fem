@@ -2,6 +2,7 @@
 ``pixi run install-plugin``), checked through the installed metadata."""
 
 import json
+import os
 import subprocess
 import sys
 from importlib import metadata
@@ -39,17 +40,21 @@ def test_region_solver_entry_point_resolves_through_the_neofoam_registry() -> No
     plugin.install()
     assert registry.resolve_solver("fenicsxSolid") is fenicsxSolid
     assert "fenicsxSolid" in registry.list_solver_names()
-    assert registry.resolve_solver("heatConduction").name == "heatConduction"
+    assert registry.resolve_solver("heatConductionNeoN").name == "heatConductionNeoN"
     with pytest.raises(ValueError):
         registry.resolve_solver("noSuchSolver")
 
 
 @pytest.mark.neofoam
 def test_neofoam_cli_lists_the_plugin_solvers() -> None:
-    """Only with NeoFOAM's feat/plugin-entry-points (``neofoam solver <entry point>``)."""
+    """``neofoam solver <entry point name, lower-cased>``."""
     pytest.importorskip("neofoam.core.entry_points", reason="neofoam without plugin entry points")
-    result = subprocess.run(["neofoam", "solver", "--help"], capture_output=True, text=True)
-    assert "fenicsxSolid" in result.stdout
+    env = {**os.environ, "COLUMNS": "200"}  # the help table is not cut short
+    result = subprocess.run(
+        ["neofoam", "solver", "--help"], capture_output=True, text=True, env=env
+    )
+    assert "fenicsxsolid" in result.stdout
+    assert "multirunmechanics" in result.stdout
 
 
 def test_cli_solves_a_case_file(tmp_path: Path) -> None:

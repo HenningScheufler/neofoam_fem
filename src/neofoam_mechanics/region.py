@@ -1,53 +1,50 @@
 # NB: no ``from __future__ import annotations`` — NeoFOAM's operations take ``ctx: Context``
 # and its dependency resolver matches ``param.annotation is Context``.
 
-"""``fenicsxSolid`` — the dolfinx solid as a NeoFOAM region solver (multiphysics stack).
+"""``fenicsxSolid`` — the dolfinx solid as a NeoFOAM region solver (NeoFOAM 0.4, ``pr04/9``).
 
-It follows the region-solver contract of NeoFOAM's ``feat/fsi`` branch (the built-in
-``heatConduction`` and ``linearElasticity`` are the templates): an initializer, a
-``time_step`` body ``start_step -> solve (repeat_in_coupling) -> write_output``, a finalizer,
-and contributions to the coupling hooks of :mod:`neofoam.framework.coupling`:
+A region runs its own graph, as NeoFOAM's ``heatConductionNeoN`` does::
 
-==============================================  ==============================================
-hook                                            fenicsxSolid
-==============================================  ==============================================
-``interface.condition(patch)``                  ``("T", "coupledConduction")`` or
-                                                ``("D", "coupledForce")`` from ``solid.yaml``
-``interface.coordinates(patch)``                patch dofs ``(n, gdim)``
-``coupledConduction.sink_temperature``          ``T + q_out / h`` at the dofs
-``coupledConduction.heat_transfer_coefficient`` ``k / delta`` at the dofs
-``coupledConduction.receive(T_sink, h)``        Robin data of the partner at the dofs
-``coupledForce.displacement``                   ``u`` at the dofs ``(n, gdim)``
-``coupledForce.receive_traction(t)``            traction (force/area on the solid) at the dofs
-==============================================  ==============================================
+    time_loop: set_time_step -> increment_time -> start_step (first) -> solve_solid -> write_output
+
+``multiRun`` runs it on a thread of its own and couples it through the exchanges of
+``system/coupling.yaml``; a coupling loop wraps ``solve_solid``
+(``wraps: {solid: {operations: [solve_solid]}}``) and ``start_step``, marked ``first``, runs
+once per time step. Each coupled patch of ``solid.yaml`` is a ``@coupled`` port of the region,
+named after the patch:
+
+=====================  ==================================  ==================================
+``solid.yaml`` type    sends                               receives
+=====================  ==================================  ==================================
+``coupledConduction``  ``NearWallTemperature{T, kDelta}``  ``NearWallTemperature{T, kDelta}``
+``coupledForce``       ``WallDisplacement{D}``             ``WallTraction{traction}``
+=====================  ==================================  ==================================
+
+``coupledConduction`` is Robin on both sides (the partner is ``coupledMixed``): the solid
+sends its sink temperature ``T + q_out / h`` and ``h = k / delta`` at the patch dofs. The
+port's rows are the patch dofs, padded to 3D: they are its face centres (the thermal data and
+``WallTraction``) and its patch points (``WallDisplacement``).
 
 Case files of a region ``<r>`` (``<r>`` empty for a single-region case)::
 
-    system/controlDict.yaml        shared time control (multiRun: also regionSolvers)
+    system/controlDict.yaml        the case's time control (multiRun: also participants)
     constant/<r>/solid.yaml        a :class:`neofoam_mechanics.io.SolidCase`
 
-Results go to ``results/<r>/solid.vtkhdf`` (T, D, von Mises), so multiRun joins them into
-``results/<case>.vtkhdf`` with the other regions.
+Results go to ``results/<r>/solid.vtkhdf`` (T, D, von Mises), through NeoN's ``neon.vtkhdf``.
 
-NeoFOAM's ``regionSolvers`` registry only scans ``neofoam.solver.<name>``; the
-``neofoam.region_solvers`` entry point group of this package is resolved by
-:mod:`neofoam_mechanics.plugin` (see there).
+NeoFOAM's solver registry resolves ``fenicsxSolid`` through this package's
+``neofoam.region_solvers`` entry point.
 """
 
 from pathlib import Path
-from typing import Annotated, Any, Optional
+from typing import Any, Optional
 
 import numpy as np
 import yaml
+from neofoam.algorithms.solution_loop.config import TimeControlConfig
 from neofoam.algorithms.solution_loop.solution_loop import SolutionLoopPredicate, solutionLoop
 from neofoam.framework.context import Context
-from neofoam.framework.coupling import (
-    CoupledCondition,
-    coupled_conduction,
-    coupled_force,
-    interface,
-)
-from neofoam.framework.graph import DAGResolver
+from neofoam.framework.coupling import Participant, Patch, coupled, coupling
 from neofoam.framework.initialization import (
     InitializerBuilder,
     InitStep,
@@ -60,14 +57,21 @@ from neofoam.framework.initialization import model as init_model
 from neofoam.framework.model import ModelRuntime
 from neofoam.framework.operations import IterativeOp, Operation, Operations, StepBuilder
 from neofoam.framework.solver import Solver
-from neofoam.framework.types import OperationMetadata
-from neofoam.solver.heatConduction.configs import ControlDictConfig
+from neofoam.framework.types import OperationMetadata, Schedule
+from neofoam.io import YAML, IOStrategy
+from neofoam.solver.regions import NearWallTemperature, WallDisplacement, WallTraction
 
 from neofoam_mechanics.io import CoupledConduction, CoupledForce, SolidCase
 
-__all__ = ["fenicsxSolid", "load_case", "run"]
+__all__ = ["ControlDictConfig", "coupled_ports", "fenicsxSolid", "load_case", "run"]
 
 CASE_FILE = "solid.yaml"
+
+
+@IOStrategy(YAML("system/controlDict.yaml"))
+class ControlDictConfig(TimeControlConfig):
+    """``system/controlDict.yaml``: the case's time control (a multiRun case's
+    ``participants`` are ignored)."""
 
 
 def case_file(case_dir: Path, region: Optional[str]) -> Path:
@@ -82,26 +86,89 @@ def load_case(case_dir: Path = Path("."), region: Optional[str] = None) -> Solid
     return SolidCase.model_validate(yaml.safe_load(path.read_text()))
 
 
-def coupled_condition_of(case: SolidCase, patch: str) -> CoupledCondition:
-    """The coupled condition the solid sets on ``patch`` (the stack allows one per interface)."""
-    thermal = case.thermal.patches.get(patch) if case.thermal else None
-    mechanical = case.mechanical.patches.get(patch) if case.mechanical else None
-    conduction = isinstance(thermal, CoupledConduction)
-    force = isinstance(mechanical, CoupledForce)
-    if conduction and force:
-        raise ValueError(
-            f"patch {patch!r} is both coupledConduction and coupledForce; NeoFOAM's coupling "
-            "loop exchanges one coupled condition per interface"
+def _pad3(rows: np.ndarray) -> np.ndarray:
+    """``(n, dim)`` rows as ``(n, 3)``, zeros added."""
+    rows = np.asarray(rows, dtype=float).reshape(len(rows), -1)
+    padded = np.zeros((len(rows), 3))
+    padded[:, : rows.shape[1]] = rows
+    return padded
+
+
+@coupled
+class ConductionPort:
+    """``coupledConduction``: Robin, the partner's near-wall temperature and conductance."""
+
+    def __init__(self, interface: Any) -> None:
+        self.interface = interface
+
+    @coupled.sends
+    def send(self) -> NearWallTemperature:
+        return NearWallTemperature(
+            T=self.interface.sink_temperature(), kDelta=self.interface.heat_transfer_coefficient()
         )
-    if conduction:
-        return CoupledCondition("T", "coupledConduction")
-    if force:
-        return CoupledCondition("D", "coupledForce")
-    if thermal is not None:
-        return CoupledCondition("T", thermal.type)
-    if mechanical is not None:
-        return CoupledCondition("D", mechanical.type)
-    raise ValueError(f"the coupling couples patch {patch!r}, which solid.yaml does not list")
+
+    @coupled.receives
+    def receive(self, data: NearWallTemperature) -> None:
+        self.interface.receive(data.T, data.kDelta)
+
+
+@coupled
+class ForcePort:
+    """``coupledForce``: takes the partner's traction, sends its displacement."""
+
+    def __init__(self, interface: Any) -> None:
+        self.interface = interface
+
+    @coupled.sends
+    def send(self) -> WallDisplacement:
+        return WallDisplacement(D=_pad3(self.interface.displacement()))
+
+    @coupled.receives
+    def receive(self, data: WallTraction) -> None:
+        gdim = self.interface.coordinates().shape[1]
+        self.interface.receive_traction(np.asarray(data.traction)[:, :gdim])
+
+
+def coupled_ports(region: Any) -> dict[str, Any]:
+    """The ``@coupled`` port of each coupled patch of the :class:`SolidRegion`, by patch."""
+    case = region.case
+    thermal = case.thermal.patches if case.thermal else {}
+    mechanical = case.mechanical.patches if case.mechanical else {}
+    ports: dict[str, Any] = {}
+    for patch, bc in thermal.items():
+        if isinstance(bc, CoupledConduction):
+            ports[patch] = ConductionPort(region.thermal_interface(patch))
+    for patch, bc in mechanical.items():
+        if isinstance(bc, CoupledForce):
+            if patch in ports:
+                raise ValueError(
+                    f"patch {patch!r} is both coupledConduction and coupledForce; a port's "
+                    "patch has one set of points, so couple one of them on another patch"
+                )
+            ports[patch] = ForcePort(region.mechanical_interface(patch))
+    return ports
+
+
+class SolidGeometry:
+    """The region's mesh geometry for the coupling: a port's faces and points are its dofs."""
+
+    def __init__(self, ports: dict[str, Any]) -> None:
+        self._ports = ports
+
+    def face_centres(self, patch: str) -> Any:
+        return _pad3(self._ports[patch].interface.coordinates())
+
+    def face_areas(self, patch: str) -> Any:
+        return None
+
+    def patch_points(self, patch: str) -> Any:
+        return _pad3(self._ports[patch].interface.coordinates())
+
+    def cell_centres(self) -> Any:
+        return None
+
+    def cell_volumes(self) -> Any:
+        return None
 
 
 class SolidModel:
@@ -125,21 +192,17 @@ class SolidModel:
             self._writer = _VtkHdfOutput(self.region, self._results)
         self._writer.write(time)
 
-    def close(self) -> None:
-        if self._writer is not None:
-            self._writer.close()
-
 
 class _VtkHdfOutput:
     """``T``, ``D`` (components and magnitude) on P1 and the von Mises stress per cell, with
-    NeoFOAM's VTKHDF writer (one mesh, appended steps)."""
+    NeoN's VTKHDF writer (one mesh, appended steps)."""
 
     # dolfinx tensor-product vertex order -> VTK order
     _PERMUTATION = {4: [0, 1, 3, 2], 8: [0, 1, 3, 2, 4, 5, 7, 6]}
 
     def __init__(self, region: Any, path: Path) -> None:
         from dolfinx import fem
-        from neofoam.io.vtkhdf import VtkCells, VtkHdfWriter
+        from neon.vtkhdf import UnstructuredMesh, VtkHdfWriter
 
         msh = region.mesh.mesh
         self.region = region
@@ -153,7 +216,15 @@ class _VtkHdfOutput:
             cells = cells[:, self._PERMUTATION[n]]
         points = np.zeros((len(self._V.tabulate_dof_coordinates()), 3))
         points[:, : msh.geometry.dim] = self._V.tabulate_dof_coordinates()[:, : msh.geometry.dim]
-        self._file = VtkHdfWriter(path, points, VtkCells.uniform(cells, cell_type))
+        n_cells, n_vertices = cells.shape
+        mesh = UnstructuredMesh(
+            points,
+            connectivity=cells.ravel(),
+            offsets=np.arange(0, n_cells * n_vertices + 1, n_vertices),
+            cell_types=np.full(n_cells, cell_type, dtype=np.uint8),
+        )
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self._file = VtkHdfWriter(path, mesh)
         self._scalar = fem.Function(self._V)
         if region.mechanical is not None:
             gdim = msh.geometry.dim
@@ -177,12 +248,9 @@ class _VtkHdfOutput:
             cell_data["von_mises"] = self._dg0.x.array.copy()
         self._file.write(time, point_data=point_data, cell_data=cell_data)
 
-    def close(self) -> None:
-        self._file.close()
-
 
 def create_init(case_dir: Optional[Path] = None, region: Optional[str] = None) -> StagedInitRunner:
-    """The staged initialization of one fenicsxSolid region (like heatConduction's)."""
+    """The staged initialization of one fenicsxSolid region (like heatConductionNeoN's)."""
     spec_builder = StagedInitSpec.build("fenicsxSolid")
     resolved_case_dir = case_dir or Path(".")
 
@@ -210,11 +278,13 @@ def create_init(case_dir: Optional[Path] = None, region: Optional[str] = None) -
             init_model("solutionLoop", lambda _ctx: loop, depends_on=["models.solution_loop"])
         )
         builder.add(init_model("solid", create_solid))
+        # the fields are the dof arrays: multiRun's summary takes np.asarray of a region's
+        # fields, which never returns for a dolfinx Function
         if case.thermal is not None:
             builder.add(
                 field(
                     "T",
-                    lambda ctx: ctx["models.solid"].region.thermal.T,
+                    lambda ctx: ctx["models.solid"].region.thermal.T.x.array,
                     depends_on=["models.solid"],
                 )
             )
@@ -222,13 +292,13 @@ def create_init(case_dir: Optional[Path] = None, region: Optional[str] = None) -
             builder.add(
                 field(
                     "D",
-                    lambda ctx: ctx["models.solid"].region.mechanical.u,
+                    lambda ctx: ctx["models.solid"].region.mechanical.u.x.array,
                     depends_on=["models.solid"],
                 )
             )
         return builder.build()
 
-    return StagedInitRunner(spec_builder.finalize())
+    return StagedInitRunner(spec_builder.finalize(), region=region)
 
 
 fenicsxSolid = Solver("fenicsxSolid")
@@ -237,16 +307,20 @@ fenicsxSolid.config(ControlDictConfig)
 
 @fenicsxSolid.initializer
 def initialize(self: Any) -> Context:
-    """Initialize the runtime's region (the whole case when it has none)."""
+    """Initialize the runtime's region (the whole case when it has none) and its ports."""
     init = create_init(region=self.region)
     ctx = init.run()
     self.core_models = init.core_models
+    ports = coupled_ports(ctx.models["solid"].region) if self.coupling is not None else {}
+    ctx.models["coupling"] = Participant(self.coupling, SolidGeometry(ports))
+    for patch, port in ports.items():
+        coupling(ctx).add(Patch(patch), port)
     return ctx
 
 
 @fenicsxSolid.execution_graph_step
 def execution_graph(self: Any, ctx: Context) -> tuple[StepBuilder, Operations]:
-    """Standalone run: the framework time loop around the time step body."""
+    """The time loop: start step -> solve (T, then D; wrapped by a coupling loop) -> write."""
     loop_ops = Operations(ctx.models["solutionLoop"].operations)
     builder = StepBuilder()
     time_loop_op = Operation(
@@ -256,104 +330,33 @@ def execution_graph(self: Any, ctx: Context) -> tuple[StepBuilder, Operations]:
     with builder.loop(time_loop_op) as time_builder:
         time_builder.step(loop_ops["set_time_step"])
         time_builder.step(loop_ops["increment_time"])
-        self.time_step(ctx, time_builder)
+        time_builder.step(self.operations["start_step"])
+        time_builder.step(self.operations["solve_solid"])
+        time_builder.step(self.operations["write_output"])
     return builder, Operations()
 
 
-@fenicsxSolid.time_step
-def time_step(self: Any, ctx: Context, builder: StepBuilder) -> None:
-    """Start step -> solve (T, then D; repeated by a coupling loop) -> write."""
-    ops = self.operations
-    builder.step(ops["start_step"])
-    builder.step(ops["solve_solid"])
-    builder.step(ops["write_output"])
-
-
-@fenicsxSolid.finalizer
-def finalize(self: Any, ctx: Context) -> None:
-    ctx.models["solid"].close()
-
-
-@fenicsxSolid.operation()
+@fenicsxSolid.operation(schedule=Schedule(first=True))
 def start_step(self: Any, ctx: Context) -> None:
-    """Make the current state the old time of this step."""
+    """Make the current state the old time; ``first``: once per time step in a coupling loop."""
     ctx.models["solid"].start_step()
 
 
-@fenicsxSolid.operation(depends_on=["start_step"], repeat_in_coupling=True)
+@fenicsxSolid.operation(depends_on=["start_step"])
 def solve_solid(self: Any, ctx: Context) -> None:
     """Solve the temperature, then the displacement, at the end of the current step."""
     ctx.models["solid"].solve(ctx.time.delta_t)
 
 
-@fenicsxSolid.operation(depends_on=["solve_solid"])
+# no dependency on solve_solid: a coupling loop that wraps solve_solid leaves it outside, so it
+# writes once per time step
+@fenicsxSolid.operation()
 def write_output(self: Any, ctx: Context) -> None:
     if ctx.time.write_time:
         ctx.models["solid"].write(ctx.time.value)
 
 
-# --------------------------------------------------------------------------------------------
-# coupling hooks
-
-
-@fenicsxSolid.contributes(interface.condition)
-def condition(self: Any, patch: str) -> CoupledCondition:
-    """The coupled condition on ``patch`` in ``constant/<region>/solid.yaml``."""
-    return coupled_condition_of(load_case(Path("."), self.region), patch)
-
-
-def _side(solid: SolidModel, patch: str) -> Any:
-    case = solid.region.case
-    kind = coupled_condition_of(case, patch).type
-    if kind == "coupledConduction":
-        return solid.region.thermal_interface(patch)
-    if kind == "coupledForce":
-        return solid.region.mechanical_interface(patch)
-    raise ValueError(f"patch {patch!r} is {kind}, not a coupled condition")
-
-
-@fenicsxSolid.contributes(interface.coordinates)
-def patch_coordinates(patch: str, solid: Annotated[Any, "models"]) -> np.ndarray:
-    """The patch dofs, the vertices a partner maps to."""
-    return _side(solid, patch).coordinates()  # type: ignore[no-any-return]
-
-
-@fenicsxSolid.contributes(coupled_conduction.sink_temperature)
-def send_sink_temperature(patch: str, solid: Annotated[Any, "models"]) -> np.ndarray:
-    return solid.region.thermal_interface(patch).sink_temperature()  # type: ignore[no-any-return]
-
-
-@fenicsxSolid.contributes(coupled_conduction.heat_transfer_coefficient)
-def send_heat_transfer_coefficient(patch: str, solid: Annotated[Any, "models"]) -> np.ndarray:
-    return solid.region.thermal_interface(patch).heat_transfer_coefficient()  # type: ignore[no-any-return]
-
-
-@fenicsxSolid.contributes(coupled_conduction.receive)
-def receive(
-    patch: str,
-    sink_temperature: np.ndarray,
-    heat_transfer_coefficient: np.ndarray,
-    solid: Annotated[Any, "models"],
-) -> None:
-    solid.region.thermal_interface(patch).receive(sink_temperature, heat_transfer_coefficient)
-
-
-@fenicsxSolid.contributes(coupled_force.displacement)
-def send_displacement(patch: str, solid: Annotated[Any, "models"]) -> np.ndarray:
-    return solid.region.mechanical_interface(patch).displacement()  # type: ignore[no-any-return]
-
-
-@fenicsxSolid.contributes(coupled_force.receive_traction)
-def receive_traction(patch: str, traction: np.ndarray, solid: Annotated[Any, "models"]) -> None:
-    solid.region.mechanical_interface(patch).receive_traction(traction)
-
-
 def run(region: Optional[str] = None) -> Context:
     """Run a fenicsxSolid case (or one region of it) in the working directory with the
-    framework time loop of ``system/controlDict.yaml``."""
-    solver = fenicsxSolid.instantiate(region=region)
-    ctx = solver.initialize()
-    builder, model_ops = solver.execution_graph(ctx=ctx)
-    DAGResolver().resolve(builder, model_ops).operations.run(ctx)
-    solver.finalize(ctx)
-    return ctx
+    framework time loop of ``system/controlDict.yaml``; the final Context."""
+    return fenicsxSolid.instantiate(region=region, mesh_region=region or "region0").run()

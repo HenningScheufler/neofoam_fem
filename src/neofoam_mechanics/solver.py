@@ -3,8 +3,8 @@
 ``neofoam solver fenicsxSolid [-case DIR] [-region R]``
     a standalone solid case (``constant/[R/]solid.yaml``, ``system/controlDict.yaml``).
 ``neofoam solver multiRunMechanics [-case DIR]``
-    NeoFOAM's ``multiRun`` with external region solvers (``fenicsxSolid``) resolvable in
-    ``regionSolvers``.
+    NeoFOAM's ``multiRun`` (``fenicsxSolid`` resolvable in ``participants``); returns each
+    region's final Context, by region.
 
 The same commands are ``neofoam-mechanics region`` / ``neofoam-mechanics multirun``.
 """
@@ -40,14 +40,12 @@ def run(argv: list[str]) -> Any:
 
 
 def run_multi_region(argv: list[str]) -> Any:
-    """Run NeoFOAM's multiRun on the case (``-case``), resolving external region solvers."""
-    from neofoam_mechanics import plugin
-
+    """Run NeoFOAM's multiRun on the case (``-case``); each region's final Context, by region.
+    NeoFOAM's registry resolves ``fenicsxSolid`` through this package's
+    ``neofoam.region_solvers`` entry point."""
     _enter_case(argv)
     # the package re-exports the spec under the module's name: import the module itself
     multi_run = importlib.import_module("neofoam.solver.multiRun.multiRun")
-    plugin.install()
-    multi_run.resolve_solver = plugin._wrap(multi_run.resolve_solver)
     print("neofoam_mechanics: solver multiRunMechanics", flush=True)
     return multi_run.run()
 
