@@ -49,6 +49,8 @@ NEWTON_RTOL = 1e-8
 KRYLOV_RTOL = 1e-4
 #: Least cosine between the projection and the master normal (as dolfinx_contact's cropping).
 MIN_ALIGNMENT = 0.7
+#: Faces closer than this (m) count as touching: closed in the first Newton step.
+TOUCHING = 1e-9
 #: Gap (m) given to points without a partner: never closes.
 NO_PARTNER = 1e3
 
@@ -189,18 +191,24 @@ class NitscheContactSolver:
         self._A = self._contact.create_matrix(self._a)
         if self._iterative:
             self._A.setNearNullSpace(_rigid_body_modes(V))
-        self._ksp = PETSc.KSP().create(msh.comm)
-        prefix = f"nfm_nitsche_{id(self)}_"
-        self._ksp.setOptionsPrefix(prefix)
-        options = PETSc.Options()
-        for key, value in (_AMG if self._iterative else _LU).items():
-            options[prefix + key] = value
-        if self._iterative:
-            options[prefix + "ksp_rtol"] = KRYLOV_RTOL
-        if self._iterative and friction > 0:  # the friction terms are not symmetric
-            options[prefix + "ksp_type"] = "gmres"
-        self._ksp.setFromOptions()
-        self._ksp.setOperators(self._A)
+        self._linear_solvers = []
+        # a Newton step with few closed points can be indefinite, where CG breaks down: GMRES next
+        # (the friction terms are not symmetric: GMRES only)
+        krylov = ["gmres"] if friction > 0 else ["cg", "gmres"]
+        for method in krylov if self._iterative else ["direct"]:
+            ksp = PETSc.KSP().create(msh.comm)
+            prefix = f"nfm_nitsche_{id(self)}_{method}_"
+            ksp.setOptionsPrefix(prefix)
+            options = PETSc.Options()
+            settings = dict(_AMG if self._iterative else _LU)
+            if self._iterative:
+                settings |= {"ksp_type": method, "ksp_rtol": KRYLOV_RTOL}
+                settings |= {"ksp_gmres_restart": 200, "ksp_error_if_not_converged": False}
+            for key, value in settings.items():
+                options[prefix + key] = value
+            ksp.setFromOptions()
+            ksp.setOperators(self._A)
+            self._linear_solvers.append(ksp)
 
     # contact points ---------------------------------------------------------------------------
 
@@ -315,10 +323,44 @@ class NitscheContactSolver:
         free[self._fixed_owned] = 0.0
         return float(np.sqrt(self._sum(float(free @ free))))
 
+    def _jacobian(self, start_closed: bool) -> None:
+        """Assemble the matrix; ``start_closed``: with every touching point closed (at a zero
+        gap, round-off would decide)."""
+        shifts = []
+        if start_closed:
+            for i in range(2 * len(self.contacts)):
+                f = self._fields(i)
+                touching = np.linalg.norm(f["gap"], axis=2) < TOUCHING
+                shift = TOUCHING * touching[:, :, None] * f["normal"]
+                shifts.append((f["gap"], f["gap"].copy()))
+                f["gap"] += shift
+        self._A.zeroEntries()
+        self._contact.assemble_matrix(self._A, self.problem.V)
+        for gap, original in shifts:
+            gap[:] = original
+        assemble_matrix(self._A, self._a)
+        self._A.assemble()
+        # the constrained dofs already have their values: no correction there
+        self._A.zeroRowsColumns(self._fixed_rows, 1.0)
+
+    def _linear_solve(self, b: PETSc.Vec, dx: PETSc.Vec, rebuild: bool) -> tuple[int, int]:
+        """Solve one Newton step; the Krylov iterations and preconditioner setups it took."""
+        iterations = setups = 0
+        for ksp in self._linear_solvers:
+            ksp.getPC().setReusePreconditioner(not rebuild)
+            setups += int(rebuild)
+            ksp.solve(b, dx)
+            iterations += ksp.getIterationNumber()
+            if ksp.getConvergedReason() > 0:
+                return iterations, setups
+            rebuild = True
+        raise RuntimeError(f"contact: the linear solver failed ({ksp.getConvergedReason()})")
+
     def solve(self) -> ContactResult:
         u = self.problem.u
         A = self._A
         b, dx = create_vector(self.problem.V), A.createVecRight()
+        at_rest = not self._sum(int(np.any(u.x.array)))
         u.x.array[self._fixed] = self._fixed_values
         first = norm = self._residual(b)
         closed = self._closed()
@@ -327,18 +369,12 @@ class NitscheContactSolver:
         setups, changed = 0, points
         converged = first == 0.0
         while not converged and len(linear_iterations) < self.max_iterations:
-            A.zeroEntries()
-            self._contact.assemble_matrix(A, self.problem.V)
-            assemble_matrix(A, self._a)
-            A.assemble()
-            # the constrained dofs already have their values: no correction there
-            A.zeroRowsColumns(self._fixed_rows, 1.0)
+            self._jacobian(start_closed=at_rest and not linear_iterations)
             b.array[self._fixed_owned] = 0.0
             rebuild = not self._iterative or setups == 0 or changed > REBUILD_FRACTION * points
-            self._ksp.getPC().setReusePreconditioner(not rebuild)
-            setups += int(rebuild)
-            self._ksp.solve(b, dx)
-            linear_iterations.append(self._ksp.getIterationNumber())
+            iterations, rebuilt = self._linear_solve(b, dx, rebuild)
+            setups += rebuilt
+            linear_iterations.append(iterations)
             start, step = u.x.array[: self._owned].copy(), 1.0
             while True:  # backtrack while the residual grows (points that open or close)
                 u.x.array[: self._owned] = start - step * dx.array_r
