@@ -12,7 +12,10 @@ with ``g`` the current gap and ``sigma_n`` the stress of the body; unlike a pena
 is consistent, so the penetration vanishes with the mesh size, not with ``gamma_h``.
 
 Small sliding, as in :mod:`neofoam_mechanics.contact`: the surfaces are searched once, in the
-reference configuration, and the unknown is the total displacement. Serial only.
+reference configuration, and the unknown is the total displacement.
+
+In parallel each process also holds the cells of the opposite surface near its own contact
+facets (:func:`with_contact_ghosts`, applied when the region reads its mesh).
 """
 
 from __future__ import annotations
@@ -23,17 +26,20 @@ import basix
 import numpy as np
 import ufl
 from dolfinx import fem
-from dolfinx.fem.petsc import assemble_matrix, assemble_vector
+from dolfinx import mesh as dmesh
+from dolfinx.fem.petsc import assemble_matrix, assemble_vector, create_vector
 from dolfinx.graph import adjacencylist
+from mpi4py import MPI
 from petsc4py import PETSc
 
 from neofoam_mechanics.contact import REBUILD_FRACTION, ContactResult
 from neofoam_mechanics.io import Contact
 
 if TYPE_CHECKING:
+    from neofoam_mechanics.mesh import SolidMesh
     from neofoam_mechanics.solid import MechanicalProblem
 
-__all__ = ["NitscheContactSolver"]
+__all__ = ["NitscheContactSolver", "with_contact_ghosts"]
 
 #: Quadrature degree of the contact integrals (as in the dolfinx_contact demos).
 QUADRATURE_DEGREE = 5
@@ -55,7 +61,38 @@ def _cell_field(problem: "MechanicalProblem", value: Any) -> fem.Function:
         f.x.array[:] = value
     else:
         f.interpolate(fem.Expression(value, W.element.interpolation_points))
+        f.x.scatter_forward()
     return f
+
+
+def with_contact_ghosts(mesh: "SolidMesh", contacts: list[Contact]) -> "SolidMesh":
+    """``mesh`` with the cells each process needs across the contact (serial: unchanged)."""
+    msh = mesh.mesh
+    if msh.comm.size == 1:
+        return mesh
+    from dolfinx_contact.parallel_mesh_ghosting import create_contact_mesh
+
+    from neofoam_mechanics.mesh import SolidMesh
+
+    tdim = msh.topology.dim
+    names = list(dict.fromkeys(p for c in contacts for p in (c.slave, c.master)))
+    facets = np.unique(np.concatenate([mesh.facets(p) for p in names]))
+    size = float(msh.h(tdim - 1, facets).max()) if len(facets) else 0.0
+    # partners lie within the search distance; their facets reach one facet size further each
+    radius = max(c.search_distance for c in contacts) + 2 * msh.comm.allreduce(size, op=MPI.MAX)
+    cell_tags = mesh.cell_tags
+    if cell_tags is None:
+        cells = np.arange(msh.topology.index_map(tdim).size_local, dtype=np.int32)
+        cell_tags = dmesh.meshtags(msh, tdim, cells, np.ones_like(cells))
+    for dim in (0, tdim):
+        msh.topology.create_connectivity(tdim - 1, dim)
+        msh.topology.create_connectivity(tdim, dim)
+    new, facet_tags, new_cell_tags = create_contact_mesh(
+        msh, mesh.facet_tags, cell_tags, [mesh.tag(p) for p in names], radius
+    )
+    new.topology.create_connectivity(tdim - 1, tdim)
+    kept = new_cell_tags if mesh.cell_tags is not None else None
+    return SolidMesh(new, facet_tags, mesh.patches, kept, volumes=mesh.volumes)
 
 
 def _facet_areas(msh: Any, entities: np.ndarray) -> np.ndarray:
@@ -87,8 +124,7 @@ class NitscheContactSolver:
             ) from error
         mesh = problem.region.mesh
         msh = mesh.mesh
-        if msh.comm.size > 1:
-            raise NotImplementedError("contact runs in serial only")
+        self._comm = msh.comm
         if msh.topology.cell_name() != "tetrahedron":
             raise NotImplementedError("contact method 'nitsche' needs a tetrahedral mesh")
         if len({(c.nitsche_gamma, c.friction) for c in contacts}) > 1:
@@ -139,6 +175,13 @@ class NitscheContactSolver:
             bc.set(prescribed.x.array)
         self._fixed = np.flatnonzero(~np.isnan(prescribed.x.array)).astype(np.int32)
         self._fixed_values = prescribed.x.array[self._fixed]
+        dofs, bs = V.dofmap.index_map, V.dofmap.index_map_bs
+        self._owned = dofs.size_local * bs
+        owned = self._fixed[self._fixed < self._owned]
+        self._fixed_owned = owned
+        self._fixed_rows = (dofs.local_to_global(owned // bs) * bs + owned % bs).astype(
+            PETSc.IntType
+        )
 
         from neofoam_mechanics.solid import _AMG, _LU, _rigid_body_modes
 
@@ -193,7 +236,7 @@ class NitscheContactSolver:
             lost = distance > contact.search_distance
             lost |= (distance > 1e-7) & (along < MIN_ALIGNMENT * distance)
             f["gap"][lost] = -NO_PARTNER * f["normal"][lost]
-            if lost.all():
+            if self._comm.allreduce(bool(lost.all()), op=MPI.LAND):
                 raise ValueError(
                     f"contact {contact.slave} -> {contact.master}: the patches do not face"
                 )
@@ -216,7 +259,11 @@ class NitscheContactSolver:
         return pressure, gap, areas
 
     def _closed(self) -> np.ndarray:
+        """The open/closed state of this process's contact points on the slave sides."""
         return np.concatenate([self._points(i)[0].ravel() > 0 for i in self._slave_sides()])
+
+    def _sum(self, value: Any) -> Any:
+        return self._comm.allreduce(value, op=MPI.SUM)
 
     def _slave_sides(self) -> range:
         return range(0, 2 * len(self.contacts), 2)
@@ -239,10 +286,14 @@ class NitscheContactSolver:
                     "slave": self.contacts[i // 2].slave,
                     "master": self.contacts[i // 2].master,
                     "force": 0.5
-                    * float((pressure * areas).sum() + (opposite * opposite_areas).sum()),
-                    "active": int(closed.sum()),
-                    "area": float(areas[closed].sum()),
-                    "min_gap": float(gap.min()),
+                    * self._sum(
+                        float((pressure * areas).sum() + (opposite * opposite_areas).sum())
+                    ),
+                    "active": self._sum(int(closed.sum())),
+                    "area": self._sum(float(areas[closed].sum())),
+                    "min_gap": self._comm.allreduce(
+                        float(gap.min()) if gap.size else np.inf, op=MPI.MIN
+                    ),
                 }
             )
         return states
@@ -252,24 +303,28 @@ class NitscheContactSolver:
     def _residual(self, b: PETSc.Vec) -> float:
         """``b = F(u)`` with the contact terms; its norm over the free dofs."""
         V, u = self.problem.V, self.problem.u
+        u.x.scatter_forward()
         self._contact.update_contact_data(u)
-        b.zeroEntries()
-        self._contact.assemble_vector(b, V)
+        with b.localForm() as local:
+            local.set(0.0)
+            # with the ghosts: a facet adds to the dofs of the opposite surface
+            self._contact.assemble_vector(local.array_w, V)
         assemble_vector(b, self._F)
         b.ghostUpdate(addv=PETSc.InsertMode.ADD, mode=PETSc.ScatterMode.REVERSE)
         free = b.array_r.copy()
-        free[self._fixed] = 0.0
-        return float(np.linalg.norm(free))
+        free[self._fixed_owned] = 0.0
+        return float(np.sqrt(self._sum(float(free @ free))))
 
     def solve(self) -> ContactResult:
         u = self.problem.u
         A = self._A
-        b, dx = A.createVecLeft(), A.createVecRight()
+        b, dx = create_vector(self.problem.V), A.createVecRight()
         u.x.array[self._fixed] = self._fixed_values
         first = norm = self._residual(b)
         closed = self._closed()
         linear_iterations: list[int] = []
-        setups, changed = 0, closed.size
+        points = self._sum(closed.size)
+        setups, changed = 0, points
         converged = first == 0.0
         while not converged and len(linear_iterations) < self.max_iterations:
             A.zeroEntries()
@@ -277,23 +332,23 @@ class NitscheContactSolver:
             assemble_matrix(A, self._a)
             A.assemble()
             # the constrained dofs already have their values: no correction there
-            A.zeroRowsColumns(self._fixed, 1.0)
-            b.array[self._fixed] = 0.0
-            rebuild = not self._iterative or setups == 0 or changed > REBUILD_FRACTION * closed.size
+            A.zeroRowsColumns(self._fixed_rows, 1.0)
+            b.array[self._fixed_owned] = 0.0
+            rebuild = not self._iterative or setups == 0 or changed > REBUILD_FRACTION * points
             self._ksp.getPC().setReusePreconditioner(not rebuild)
             setups += int(rebuild)
             self._ksp.solve(b, dx)
             linear_iterations.append(self._ksp.getIterationNumber())
-            start, step = u.x.array.copy(), 1.0
+            start, step = u.x.array[: self._owned].copy(), 1.0
             while True:  # backtrack while the residual grows (points that open or close)
-                u.x.array[:] = start - step * dx.array_r
+                u.x.array[: self._owned] = start - step * dx.array_r
                 new = self._residual(b)
                 if new < norm or step <= 1 / 64 or len(linear_iterations) == 1:
                     break
                 step *= 0.5
             norm = new
             now = self._closed()
-            changed, closed = int((now != closed).sum()), now
+            changed, closed = self._sum(int((now != closed).sum())), now
             converged = norm <= NEWTON_RTOL * first
         b.destroy()
         dx.destroy()
@@ -301,7 +356,7 @@ class NitscheContactSolver:
         return ContactResult(
             iterations=len(linear_iterations),
             converged=converged,
-            candidates=int(closed.size),
+            candidates=points,
             active=sum(s["active"] for s in states),
             force=sum(s["force"] for s in states),
             min_gap=min(s["min_gap"] for s in states),

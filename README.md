@@ -111,11 +111,11 @@ with the plate as `fenicsxSolid`: mean plate-top temperature 303.880 K, the tuto
   region; `perpendicularFlap` (pybFoam `incompressibleFluid` with mesh motion) with
   `fenicsxSolid` (`dynamic: true`) was not attempted. Small strain only, no geometric
   nonlinearity; the dynamic (generalized-alpha) mode is implemented but not verified.
-* **Contact** is quasi-static, small sliding and serial. `method: penalty` is built in and
+* **Contact** is quasi-static with small sliding. `method: penalty` is built in, serial and
   frictionless; with `degree: 2` its interface is too soft, whatever the penalty (11 % more
   shortening on two stacked cubes), because the master side takes the load at the vertices only.
   `method: nitsche` (optional package dolfinx_contact, `pixi run install-dolfinx-contact`) has
-  no such error and supports Coulomb `friction`.
+  no such error, supports Coulomb `friction` and runs in parallel (`mpirun -n 4 ...`).
 * Serial only (no MPI-parallel coupled runs tested); mapping in the loop is the stack's
   nearest-neighbour (the conservative `Projection` is for one-way use).
 * von Mises maxima at rigid supports and sharp corners are singular (mesh dependent); the

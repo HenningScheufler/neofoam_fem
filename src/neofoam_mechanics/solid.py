@@ -678,6 +678,11 @@ class SolidRegion:
                 if not path.is_absolute():
                     spec = spec.model_copy(update={"path": case_dir / path})
             mesh = create_mesh(spec, comm)
+        contacts = case.mechanical.contact if case.mechanical else []
+        if contacts and contacts[0].method == "nitsche":
+            from neofoam_mechanics.contact_nitsche import with_contact_ghosts
+
+            mesh = with_contact_ghosts(mesh, contacts)
         self.mesh = mesh
         msh = mesh.mesh
         used = set(case.thermal.patches if case.thermal else ()) | set(

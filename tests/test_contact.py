@@ -4,6 +4,10 @@ Pressed together, the blocks carry the load through the contact: uniaxial stress
 the contact force p * A. Pulled apart, the contact opens and the lower block stays unloaded. Two
 materials in series (one glued body) stretch by the sum of their parts."""
 
+import json
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -209,9 +213,16 @@ def _top_displacement(region: SolidRegion) -> float:
     return float(u_z[np.isclose(z, 2 * H)].mean())
 
 
-def _nitsche_region(path: Path, patches: dict, friction: float = 0.0) -> SolidRegion:  # type: ignore[type-arg]
+def _nitsche_region(
+    path: Path,
+    patches: dict,  # type: ignore[type-arg]
+    friction: float = 0.0,
+    linear_solver: str = "direct",
+) -> SolidRegion:
     contact = Contact(slave="upper_face", master="lower_face", method="nitsche", friction=friction)
-    mech = MechanicalSettings(degree=1, patches={**_support(), **patches}, contact=[contact])
+    mech = MechanicalSettings(
+        degree=1, linear_solver=linear_solver, patches={**_support(), **patches}, contact=[contact]
+    )
     return SolidRegion(SolidCase(mesh=GmshFile(path=path, gdim=3), material=STEEL, mechanical=mech))
 
 
@@ -247,6 +258,54 @@ def test_nitsche_friction_drags_up_to_mu_times_the_load(tmp_path: Path, friction
     drag, _, normal = np.abs(reaction.reshape(-1, 3)[dofs].sum(axis=0))
     assert normal == pytest.approx(result.force, rel=1e-5)
     assert drag == pytest.approx(friction * normal, rel=0.02)
+
+
+PARALLEL = """
+import json, sys
+import ufl
+from dolfinx import fem
+from mpi4py import MPI
+from neofoam_mechanics.io import SolidCase
+from neofoam_mechanics.solid import SolidRegion
+
+region = SolidRegion(SolidCase.model_validate_json(open(sys.argv[1]).read()))
+region.mechanical.solve()
+u, result = region.mechanical.u, region.mechanical.contact_result
+square = MPI.COMM_WORLD.allreduce(fem.assemble_scalar(fem.form(ufl.inner(u, u) * region.dx)))
+if MPI.COMM_WORLD.rank == 0:
+    print("RESULT", json.dumps({**vars(result), "square": square}))
+"""
+
+
+@pytest.mark.parametrize("linear_solver", ["direct", "iterative"])
+def test_nitsche_contact_is_the_same_in_parallel(tmp_path: Path, linear_solver: str) -> None:
+    """Pressed and sliding with friction, on 1, 2 and 3 processes."""
+    pytest.importorskip("dolfinx_contact")
+    mpirun = shutil.which("mpirun", path=str(Path(sys.executable).parent)) or shutil.which("mpirun")
+    if mpirun is None:
+        pytest.skip("no mpirun")
+    top = Displacement(value=(1e-6, 0.0, -1e-7))
+    region = _nitsche_region(
+        _blocks(tmp_path / "blocks.msh", glued=False), {"top": top}, 0.2, linear_solver
+    )
+    case = tmp_path / "case.json"
+    case.write_text(region.case.model_dump_json())
+    runs = []
+    for processes in (1, 2, 3):
+        command = [mpirun, "--oversubscribe", "--bind-to", "none", "-n", str(processes)]
+        command += [sys.executable, "-c", PARALLEL, str(case)]
+        out = subprocess.run(command, capture_output=True, text=True, timeout=120)
+        assert out.returncode == 0, out.stderr[-2000:]
+        line = next(x for x in out.stdout.splitlines() if x.startswith("RESULT"))
+        runs.append(json.loads(line.removeprefix("RESULT")))
+    # the inexact Krylov steps leave about 1e-4 in the force, on one process as on three
+    accuracy = 1e-6 if linear_solver == "direct" else 1e-3
+    for run in runs:
+        assert run["converged"]
+        assert run["candidates"] == runs[0]["candidates"]
+        assert run["active"] == runs[0]["active"]
+        for key in ("force", "min_gap", "square"):
+            assert run[key] == pytest.approx(runs[0][key], rel=accuracy), key
 
 
 def test_friction_needs_the_nitsche_method() -> None:
