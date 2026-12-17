@@ -21,14 +21,14 @@ module is imported (the ``neofoam.plugins`` entry point does)::
 Cell values are cell means (DG0) of ``T``, the displacement ``D`` and the von Mises stress;
 facet values those of the adjacent cell, the traction ``sigma . n`` with the facet's outward
 normal. The reaction is exact: the residual ``a(u, v) - L(v)`` summed over the patch's dofs.
+
+dolfinx is imported only when a table is evaluated: the plugin registers these sources in any
+NeoFOAM environment, so a case and its tables can be authored (MCP) where dolfinx is missing.
 """
 
 from typing import Any, Literal, Optional
 
 import numpy as np
-import ufl
-from dolfinx import fem
-from dolfinx import mesh as dmesh
 from neofoam.framework.context import Context
 from neofoam.postprocess.node import (
     AggregatedData,
@@ -83,12 +83,16 @@ def _region(ctx: Any) -> Any:
         raise KeyError("postProcess: a solid source needs a fenicsxSolid region") from None
 
 
-def _dg0(region: Any) -> fem.FunctionSpace:
+def _dg0(region: Any) -> Any:
+    from dolfinx import fem
+
     return fem.functionspace(region.mesh.mesh, ("DG", 0))
 
 
 def _cell_values(region: Any, name: str) -> np.ndarray:
     """Cell means of ``T``, ``D`` (n x 3) or the von Mises stress."""
+    from dolfinx import fem
+
     msh = region.mesh.mesh
     n = msh.topology.index_map(msh.topology.dim).size_local
     if name == "T":
@@ -111,6 +115,9 @@ def _cell_values(region: Any, name: str) -> np.ndarray:
 
 
 def _cells(region: Any) -> SolidCells:
+    import ufl
+    from dolfinx import fem
+
     W = _dg0(region)
     n = region.mesh.mesh.topology.index_map(region.mesh.mesh.topology.dim).size_local
     volumes = fem.assemble_vector(fem.form(ufl.TestFunction(W) * ufl.dx)).array[:n]
@@ -150,6 +157,8 @@ class SolidField(Source):
 
 def _patch_facets(region: Any, patch: str) -> tuple[np.ndarray, np.ndarray, SolidFacets]:
     """The patch's facets, their adjacent cells and their geometry."""
+    from dolfinx import mesh as dmesh
+
     msh = region.mesh.mesh
     tdim = msh.topology.dim
     facets = region.mesh.facets(patch)
@@ -185,6 +194,8 @@ class SolidPatch(Source):
     patch: str
 
     def resolve(self, ctx: Context) -> PatchDataSet:
+        from dolfinx import fem
+
         region = _region(ctx)
         _, cells, geometry = _patch_facets(region, self.patch)
         if self.field != "traction":
@@ -218,6 +229,9 @@ class SolidReaction(Source):
     patch: str
 
     def resolve(self, ctx: Context) -> AggregatedDataSet:
+        import ufl
+        from dolfinx import fem
+
         region = _region(ctx)
         mech = region.mechanical
         if mech is None:
