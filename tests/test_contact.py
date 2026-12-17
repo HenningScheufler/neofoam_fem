@@ -1,4 +1,4 @@
-"""Frictionless penalty contact and materials per body, on two stacked blocks (gmsh, two volumes).
+"""Contact (penalty, Nitsche) and materials per body, on two stacked blocks (gmsh, two volumes).
 
 Pressed together, the blocks carry the load through the contact: uniaxial stress p everywhere and
 the contact force p * A. Pulled apart, the contact opens and the lower block stays unloaded. Two
@@ -12,8 +12,12 @@ import pytest
 pytest.importorskip("dolfinx")
 gmsh = pytest.importorskip("gmsh")
 
+import ufl  # noqa: E402
+from dolfinx import fem  # noqa: E402
+
 from neofoam_mechanics.io import (  # noqa: E402
     Contact,
+    Displacement,
     FixedComponents,
     GmshFile,
     Material,
@@ -67,12 +71,21 @@ def _support() -> dict:  # type: ignore[type-arg]
     return {"bottom": FixedComponents(components=("x", "y", "z"))}
 
 
-def _contact_case(path: Path, traction: float, linear_solver: str = "direct") -> SolidRegion:
+def _contact_case(
+    path: Path, traction: float, linear_solver: str = "direct", method: str = "penalty"
+) -> SolidRegion:
     mech = MechanicalSettings(
         degree=2,
         linear_solver=linear_solver,  # type: ignore[arg-type]
         patches={**_support(), "top": Traction(value=(0.0, 0.0, traction))},
-        contact=[Contact(slave="upper_face", master="lower_face", penalty=100.0)],
+        contact=[
+            Contact(
+                slave="upper_face",
+                master="lower_face",
+                penalty=100.0,
+                method=method,  # type: ignore[arg-type]
+            )
+        ],
     )
     case = SolidCase(mesh=GmshFile(path=path, gdim=3), material=STEEL, mechanical=mech)
     return SolidRegion(case)
@@ -159,3 +172,83 @@ def test_the_iterative_solver_gives_the_direct_solution(tmp_path: Path) -> None:
     assert iterative.active == direct.active
     assert len(iterative.linear_iterations) == iterative.iterations
     assert 1 <= iterative.preconditioner_setups <= iterative.iterations
+
+
+@pytest.mark.parametrize("linear_solver", ["direct", "iterative"])
+def test_nitsche_contact_carries_the_load(tmp_path: Path, linear_solver: str) -> None:
+    pytest.importorskip("dolfinx_contact")
+    path = _blocks(tmp_path / "blocks.msh", glued=False)
+    region = _contact_case(path, -P, linear_solver, method="nitsche")
+    region.mechanical.solve()
+    result = region.mechanical.contact_result
+
+    assert result.converged
+    assert result.force == pytest.approx(P * L * L, rel=1e-6)
+    assert -result.min_gap < 0.01 * P * H / STEEL.E
+    vm = region.mechanical.von_mises()
+    x = vm.function_space.tabulate_dof_coordinates()
+    upper = (x[:, 2] > 1.3 * H) & (x[:, 2] < 1.7 * H)
+    assert np.median(vm.x.array[upper]) == pytest.approx(P, rel=0.02)
+    # no compliance of the interface: the same shortening as one glued body
+    glued = SolidRegion(
+        SolidCase(
+            mesh=GmshFile(path=_blocks(tmp_path / "glued.msh", glued=True), gdim=3),
+            material=STEEL,
+            mechanical=MechanicalSettings(
+                degree=2, patches={**_support(), "top": Traction(value=(0.0, 0.0, -P))}
+            ),
+        )
+    )
+    glued.mechanical.solve()
+    assert _top_displacement(region) == pytest.approx(_top_displacement(glued), rel=1e-3)
+
+
+def _top_displacement(region: SolidRegion) -> float:
+    z = region.mechanical.V.tabulate_dof_coordinates()[:, 2]
+    u_z = region.mechanical.u.x.array.reshape(-1, 3)[:, 2]
+    return float(u_z[np.isclose(z, 2 * H)].mean())
+
+
+def _nitsche_region(path: Path, patches: dict, friction: float = 0.0) -> SolidRegion:  # type: ignore[type-arg]
+    contact = Contact(slave="upper_face", master="lower_face", method="nitsche", friction=friction)
+    mech = MechanicalSettings(degree=1, patches={**_support(), **patches}, contact=[contact])
+    return SolidRegion(SolidCase(mesh=GmshFile(path=path, gdim=3), material=STEEL, mechanical=mech))
+
+
+def test_nitsche_lifted_block_separates(tmp_path: Path) -> None:
+    pytest.importorskip("dolfinx_contact")
+    lift = 1e-6
+    path = _blocks(tmp_path / "blocks.msh", glued=False)
+    region = _nitsche_region(path, {"top": Displacement(value=(0.0, 0.0, lift))})
+    region.mechanical.solve()
+    result = region.mechanical.contact_result
+
+    assert result.converged
+    assert result.active == 0
+    assert result.force == 0.0
+    assert result.min_gap == pytest.approx(lift, rel=1e-3)
+
+
+@pytest.mark.parametrize("friction", [0.2, 0.5])
+def test_nitsche_friction_drags_up_to_mu_times_the_load(tmp_path: Path, friction: float) -> None:
+    """The top is pressed down and shifted far enough to slide: the drag is mu N."""
+    pytest.importorskip("dolfinx_contact")
+    path = _blocks(tmp_path / "blocks.msh", glued=False)
+    press, shift = 1e-7, 1e-6
+    region = _nitsche_region(path, {"top": Displacement(value=(shift, 0.0, -press))}, friction)
+    region.mechanical.solve()
+    result = region.mechanical.contact_result
+    assert result.converged
+
+    problem = region.mechanical
+    reaction = fem.assemble_vector(fem.form(ufl.action(problem.a, problem.u))).array
+    facets = region.mesh.facets("bottom")
+    dofs = fem.locate_dofs_topological(problem.V, 2, facets)
+    drag, _, normal = np.abs(reaction.reshape(-1, 3)[dofs].sum(axis=0))
+    assert normal == pytest.approx(result.force, rel=1e-5)
+    assert drag == pytest.approx(friction * normal, rel=0.02)
+
+
+def test_friction_needs_the_nitsche_method() -> None:
+    with pytest.raises(ValueError, match="nitsche"):
+        MechanicalSettings(contact=[Contact(slave="a", master="b", friction=0.2)])

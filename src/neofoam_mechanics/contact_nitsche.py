@@ -1,0 +1,310 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Contact through dolfinx_contact: unbiased Nitsche, frictionless or with Coulomb friction.
+
+The optional package ``dolfinx_contact`` (https://github.com/Wells-Group/asimov-contact, built
+for the installed dolfinx) searches the surfaces and assembles the contact terms; this module
+connects it to a :class:`MechanicalProblem`. Both patches of a pair are integrated (unbiased).
+At a contact point with normal ``n`` the pressure is
+
+    P = max(0, gamma_h * (-g) - sigma_n)        gamma_h = nitsche_gamma * degree^2 * E / h
+
+with ``g`` the current gap and ``sigma_n`` the stress of the body; unlike a penalty method this
+is consistent, so the penetration vanishes with the mesh size, not with ``gamma_h``.
+
+Small sliding, as in :mod:`neofoam_mechanics.contact`: the surfaces are searched once, in the
+reference configuration, and the unknown is the total displacement. Serial only.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+import basix
+import numpy as np
+import ufl
+from dolfinx import fem
+from dolfinx.fem.petsc import assemble_matrix, assemble_vector
+from dolfinx.graph import adjacencylist
+from petsc4py import PETSc
+
+from neofoam_mechanics.contact import REBUILD_FRACTION, ContactResult
+from neofoam_mechanics.io import Contact
+
+if TYPE_CHECKING:
+    from neofoam_mechanics.solid import MechanicalProblem
+
+__all__ = ["NitscheContactSolver"]
+
+#: Quadrature degree of the contact integrals (as in the dolfinx_contact demos).
+QUADRATURE_DEGREE = 5
+#: Newton stops at this residual, relative to the first one.
+NEWTON_RTOL = 1e-8
+#: Krylov tolerance of one Newton step (iterative solver): the next step corrects the rest.
+KRYLOV_RTOL = 1e-4
+#: Least cosine between the projection and the master normal (as dolfinx_contact's cropping).
+MIN_ALIGNMENT = 0.7
+#: Gap (m) given to points without a partner: never closes.
+NO_PARTNER = 1e3
+
+
+def _cell_field(problem: "MechanicalProblem", value: Any) -> fem.Function:
+    """A DG0 field of a number or a UFL expression."""
+    W = fem.functionspace(problem.region.mesh.mesh, ("DG", 0))
+    f = fem.Function(W)
+    if isinstance(value, (int, float)):
+        f.x.array[:] = value
+    else:
+        f.interpolate(fem.Expression(value, W.element.interpolation_points))
+    return f
+
+
+def _facet_areas(msh: Any, entities: np.ndarray) -> np.ndarray:
+    """Areas of (cell, local facet) pairs of a tetrahedral mesh."""
+    vertices = msh.geometry.dofmap[entities[:, 0], :4]
+    # local facet i of a tetrahedron lies opposite vertex i
+    keep = np.array([[j for j in range(4) if j != i] for i in range(4)])[entities[:, 1]]
+    x = msh.geometry.x[np.take_along_axis(vertices, keep, axis=1)]
+    cross = np.cross(x[:, 1] - x[:, 0], x[:, 2] - x[:, 0])
+    return np.asarray(0.5 * np.linalg.norm(cross, axis=1))
+
+
+class NitscheContactSolver:
+    """Quasi-static contact of a :class:`MechanicalProblem` with dolfinx_contact."""
+
+    def __init__(
+        self, problem: "MechanicalProblem", contacts: list[Contact], max_iterations: int = 50
+    ) -> None:
+        try:
+            from dolfinx_contact.cpp import ContactMode
+            from dolfinx_contact.general_contact.contact_problem import (
+                ContactProblem,
+                FrictionLaw,
+            )
+        except ImportError as error:
+            raise ImportError(
+                "contact method 'nitsche' needs dolfinx_contact "
+                "(https://github.com/Wells-Group/asimov-contact), built for this dolfinx"
+            ) from error
+        mesh = problem.region.mesh
+        msh = mesh.mesh
+        if msh.comm.size > 1:
+            raise NotImplementedError("contact runs in serial only")
+        if msh.topology.cell_name() != "tetrahedron":
+            raise NotImplementedError("contact method 'nitsche' needs a tetrahedral mesh")
+        if len({(c.nitsche_gamma, c.friction) for c in contacts}) > 1:
+            raise ValueError("all nitsche contact pairs must share nitsche_gamma and friction")
+        gamma, friction = contacts[0].nitsche_gamma, contacts[0].friction
+        self.problem = problem
+        self.contacts = contacts
+        self.max_iterations = max_iterations
+        V = problem.V
+        msh.topology.create_connectivity(2, 3)
+        msh.topology.create_connectivity(3, 3)
+
+        # each patch is one surface; each pair is integrated from both sides (slave side first)
+        names = list(dict.fromkeys(p for c in contacts for p in (c.slave, c.master)))
+        tags = np.array([mesh.tag(p) for p in names], dtype=np.int32)
+        pairs = []
+        for c in contacts:
+            i, j = names.index(c.slave), names.index(c.master)
+            pairs += [(i, j), (j, i)]
+        self._contact = ContactProblem(
+            [mesh.facet_tags],
+            adjacencylist(tags, np.array([0, len(tags)], dtype=np.int32)),
+            pairs,
+            msh,
+            QUADRATURE_DEGREE,
+            [ContactMode.ClosestPoint] * len(pairs),
+        )
+        # total displacement: the base state ``u`` of dolfinx_contact stays zero
+        self._gamma = problem.E_max * gamma * problem.settings.degree**2
+        coefficients = {
+            "u": fem.Function(V),
+            "du": problem.u,
+            "mu": _cell_field(problem, problem._mu),
+            "lambda": _cell_field(problem, problem._lam),
+        }
+        if friction > 0:
+            coefficients["fric"] = _cell_field(problem, friction)
+        law = FrictionLaw.Coulomb if friction > 0 else FrictionLaw.Frictionless
+        self._contact.generate_contact_data(law, V, coefficients, self._gamma, 1.0)
+        self._open_points_without_partner()
+
+        trial = problem.a.arguments()[1]
+        self._a = fem.form(problem.a)
+        self._F = fem.form(ufl.replace(problem.a, {trial: problem.u}) - problem.L)
+        prescribed = fem.Function(V)
+        prescribed.x.array[:] = np.nan
+        for bc in problem.bcs:
+            bc.set(prescribed.x.array)
+        self._fixed = np.flatnonzero(~np.isnan(prescribed.x.array)).astype(np.int32)
+        self._fixed_values = prescribed.x.array[self._fixed]
+
+        from neofoam_mechanics.solid import _AMG, _LU, _rigid_body_modes
+
+        self._iterative = problem.settings.linear_solver == "iterative"
+        self._A = self._contact.create_matrix(self._a)
+        if self._iterative:
+            self._A.setNearNullSpace(_rigid_body_modes(V))
+        self._ksp = PETSc.KSP().create(msh.comm)
+        prefix = f"nfm_nitsche_{id(self)}_"
+        self._ksp.setOptionsPrefix(prefix)
+        options = PETSc.Options()
+        for key, value in (_AMG if self._iterative else _LU).items():
+            options[prefix + key] = value
+        if self._iterative:
+            options[prefix + "ksp_rtol"] = KRYLOV_RTOL
+        if self._iterative and friction > 0:  # the friction terms are not symmetric
+            options[prefix + "ksp_type"] = "gmres"
+        self._ksp.setFromOptions()
+        self._ksp.setOperators(self._A)
+
+    # contact points ---------------------------------------------------------------------------
+
+    def _fields(self, i: int) -> dict[str, np.ndarray]:
+        """Views into the packed data of side ``i``: (facet, point, component) arrays."""
+        contact = self._contact
+        facets = contact.local_facets(contact.contact_pair(i)[0])
+        points = contact._num_q_points[i]
+        basis = len(self.problem.V.dofmap.cell_dofs(0)) * contact.max_links()
+        start, views = 4, {}
+        for name, shape in (
+            ("gap", (3,)),
+            ("normal", (3,)),
+            ("test", (3 * basis,)),
+            ("u", (3,)),
+            ("grad", (3, 3)),
+            ("u_opposite", (3,)),
+        ):
+            size = points * int(np.prod(shape))
+            views[name] = contact.coeffs[i][:facets, start : start + size].reshape(
+                facets, points, *shape
+            )
+            start += size
+        return views
+
+    def _open_points_without_partner(self) -> None:
+        """Keep points beside the other surface or beyond ``search_distance`` open for good."""
+        for i in range(2 * len(self.contacts)):
+            contact = self.contacts[i // 2]
+            f = self._fields(i)
+            distance = np.linalg.norm(f["gap"], axis=2)
+            along = np.abs((f["gap"] * f["normal"]).sum(axis=2))
+            lost = distance > contact.search_distance
+            lost |= (distance > 1e-7) & (along < MIN_ALIGNMENT * distance)
+            f["gap"][lost] = -NO_PARTNER * f["normal"][lost]
+            if lost.all():
+                raise ValueError(
+                    f"contact {contact.slave} -> {contact.master}: the patches do not face"
+                )
+
+    def _points(self, i: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Pressure (Pa), gap (m) and area (m^2) at the contact points of side ``i``."""
+        contact = self._contact
+        f = self._fields(i)
+        facets = len(f["gap"])
+        n = f["normal"]  # out of the opposite surface
+        gap = -((f["gap"] + f["u_opposite"] - f["u"]) * n).sum(axis=2)
+        mu, lam, _, h = contact.coeffs[i][:facets, :4].T
+        eps = 0.5 * (f["grad"] + f["grad"].swapaxes(2, 3))
+        sigma_n = lam[:, None] * np.trace(eps, axis1=2, axis2=3)
+        sigma_n = sigma_n + 2 * mu[:, None] * np.einsum("fqi,fqij,fqj->fq", n, eps, n)
+        pressure = np.maximum(-self._gamma / h[:, None] * gap - sigma_n, 0.0)
+        _, weights = basix.make_quadrature(basix.CellType.triangle, QUADRATURE_DEGREE)
+        entities = np.asarray(contact.entities[i]).reshape(-1, 2)[:facets]
+        areas = _facet_areas(self.problem.V.mesh, entities)[:, None] * 2 * weights[None, :]
+        return pressure, gap, areas
+
+    def _closed(self) -> np.ndarray:
+        return np.concatenate([self._points(i)[0].ravel() > 0 for i in self._slave_sides()])
+
+    def _slave_sides(self) -> range:
+        return range(0, 2 * len(self.contacts), 2)
+
+    def pair_states(self) -> list[dict[str, Any]]:
+        """Per contact pair at the current displacement: ``slave``, ``master``, the normal
+        ``force`` (N), and on the slave patch the ``active`` (closed) points, their ``area``
+        (m^2) and ``min_gap`` (m, negative: penetration).
+
+        The unbiased method transmits half of the pressure of each side, so the force is the
+        mean of both sides."""
+        self._contact.update_contact_data(self.problem.u)
+        states = []
+        for i in self._slave_sides():
+            pressure, gap, areas = self._points(i)
+            opposite, _, opposite_areas = self._points(i + 1)
+            closed = pressure > 0
+            states.append(
+                {
+                    "slave": self.contacts[i // 2].slave,
+                    "master": self.contacts[i // 2].master,
+                    "force": 0.5
+                    * float((pressure * areas).sum() + (opposite * opposite_areas).sum()),
+                    "active": int(closed.sum()),
+                    "area": float(areas[closed].sum()),
+                    "min_gap": float(gap.min()),
+                }
+            )
+        return states
+
+    # Newton -----------------------------------------------------------------------------------
+
+    def _residual(self, b: PETSc.Vec) -> float:
+        """``b = F(u)`` with the contact terms; its norm over the free dofs."""
+        V, u = self.problem.V, self.problem.u
+        self._contact.update_contact_data(u)
+        b.zeroEntries()
+        self._contact.assemble_vector(b, V)
+        assemble_vector(b, self._F)
+        b.ghostUpdate(addv=PETSc.InsertMode.ADD, mode=PETSc.ScatterMode.REVERSE)
+        free = b.array_r.copy()
+        free[self._fixed] = 0.0
+        return float(np.linalg.norm(free))
+
+    def solve(self) -> ContactResult:
+        u = self.problem.u
+        A = self._A
+        b, dx = A.createVecLeft(), A.createVecRight()
+        u.x.array[self._fixed] = self._fixed_values
+        first = norm = self._residual(b)
+        closed = self._closed()
+        linear_iterations: list[int] = []
+        setups, changed = 0, closed.size
+        converged = first == 0.0
+        while not converged and len(linear_iterations) < self.max_iterations:
+            A.zeroEntries()
+            self._contact.assemble_matrix(A, self.problem.V)
+            assemble_matrix(A, self._a)
+            A.assemble()
+            # the constrained dofs already have their values: no correction there
+            A.zeroRowsColumns(self._fixed, 1.0)
+            b.array[self._fixed] = 0.0
+            rebuild = not self._iterative or setups == 0 or changed > REBUILD_FRACTION * closed.size
+            self._ksp.getPC().setReusePreconditioner(not rebuild)
+            setups += int(rebuild)
+            self._ksp.solve(b, dx)
+            linear_iterations.append(self._ksp.getIterationNumber())
+            start, step = u.x.array.copy(), 1.0
+            while True:  # backtrack while the residual grows (points that open or close)
+                u.x.array[:] = start - step * dx.array_r
+                new = self._residual(b)
+                if new < norm or step <= 1 / 64 or len(linear_iterations) == 1:
+                    break
+                step *= 0.5
+            norm = new
+            now = self._closed()
+            changed, closed = int((now != closed).sum()), now
+            converged = norm <= NEWTON_RTOL * first
+        b.destroy()
+        dx.destroy()
+        states = self.pair_states()
+        return ContactResult(
+            iterations=len(linear_iterations),
+            converged=converged,
+            candidates=int(closed.size),
+            active=sum(s["active"] for s in states),
+            force=sum(s["force"] for s in states),
+            min_gap=min(s["min_gap"] for s in states),
+            linear_iterations=linear_iterations,
+            preconditioner_setups=setups,
+        )

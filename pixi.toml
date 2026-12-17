@@ -70,6 +70,10 @@ test-fem = { cmd = "$CAPPED pytest -v -m 'not neofoam'", depends-on = ["install-
 clone-neofoam = '''test -d "$NEOFOAM_SRC" || git clone --no-hardlinks --branch pr04/9-precice-fsi \
   "$PIXI_PROJECT_ROOT/../NeoFOAM" "$NEOFOAM_SRC"'''
 
+# Optional: dolfinx_contact, for contact method "nitsche" (about 5 min with JOBS=2).
+[tasks.install-dolfinx-contact]
+cmd = "bash scripts/install_dolfinx_contact.sh"
+
 # Builds neofoam (pybFoam bundled) out of source into build/neofoam, CUDA off, NeoN from
 # $NEOFOAM_NEON_DIR, with neofoam.precice_algorithms (IQN-ILS), against the system OpenFOAM
 # v2406 (sourced here) with the system compiler that built it (as the stack's

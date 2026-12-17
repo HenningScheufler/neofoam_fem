@@ -306,17 +306,25 @@ class ThermalSettings(Io):
 
 
 class Contact(Io):
-    """Frictionless contact of the ``slave`` patch on the ``master`` patch (small sliding).
+    """Contact of the ``slave`` patch on the ``master`` patch (small sliding).
 
-    Penalty method with an active set: a slave node is in contact where its gap to the master
-    surface closes; the penalty stiffness is ``penalty * E / h`` per area (``E`` the largest
-    Young's modulus of the case, ``h`` the size of the master facet). Slave nodes farther than
-    ``search_distance`` from the master surface, or beside it, are never in contact."""
+    ``method: penalty`` (default) uses an active set: a slave node is in contact where its gap to
+    the master surface closes; the penalty stiffness is ``penalty * E / h`` per area (``E`` the
+    largest Young's modulus of the case, ``h`` the size of the master facet). Slave nodes farther
+    than ``search_distance`` from the master surface, or beside it, are never in contact.
+
+    ``method: nitsche`` integrates the contact pressure over both patches (dolfinx_contact)."""
 
     slave: str
     master: str
     penalty: float = Var(10.0, 1e-3, 1e6, "-", "penalty stiffness in units of E/h")
     search_distance: float = Var(1e-3, 0.0, 1e3, "m", "largest initial gap that can close")
+    #: ``penalty``: node-to-surface penalty with an active set (built in, frictionless);
+    #: ``nitsche``: unbiased Nitsche from the optional package dolfinx_contact (consistent,
+    #: so far less penetration; optional Coulomb friction). All pairs of a case use one method.
+    method: Literal["penalty", "nitsche"] = "penalty"
+    nitsche_gamma: float = Var(10.0, 1e-3, 1e6, "-", "Nitsche stabilisation in units of E/h")
+    friction: float = Var(0.0, 0.0, 10.0, "-", "Coulomb friction coefficient (nitsche only)")
 
 
 class MechanicalSettings(Io):
@@ -345,6 +353,10 @@ class MechanicalSettings(Io):
     def _check_contact(self) -> "MechanicalSettings":
         if self.contact and self.dynamic:
             raise ValueError("contact is quasi-static only")
+        if len({c.method for c in self.contact}) > 1:
+            raise ValueError("all contact pairs of a case must use the same method")
+        if any(c.friction > 0 and c.method == "penalty" for c in self.contact):
+            raise ValueError("friction needs contact method 'nitsche'")
         return self
 
 

@@ -472,9 +472,16 @@ class MechanicalProblem:
         self._contact: Optional[Any] = None
         self._problem: Optional[LinearProblem] = None
         if settings.contact:  # the contact solver assembles and solves on its own
-            from neofoam_mechanics.contact import ContactSolver
+            if settings.contact[0].method == "nitsche":
+                from neofoam_mechanics.contact_nitsche import NitscheContactSolver
 
-            self._contact = ContactSolver(self, settings.contact, settings.contact_iterations)
+                self._contact = NitscheContactSolver(
+                    self, settings.contact, settings.contact_iterations
+                )
+            else:
+                from neofoam_mechanics.contact import ContactSolver
+
+                self._contact = ContactSolver(self, settings.contact, settings.contact_iterations)
             return
         self._problem = LinearProblem(
             a,
