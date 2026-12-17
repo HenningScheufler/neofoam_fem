@@ -30,6 +30,7 @@ if TYPE_CHECKING:  # gemseo is only needed for design_space
 __all__ = [
     "ALUMINIUM",
     "Box",
+    "Contact",
     "Convection",
     "CoupledConduction",
     "CoupledForce",
@@ -299,6 +300,20 @@ class ThermalSettings(Io):
     degree: int = Field(1, ge=1, le=3)
 
 
+class Contact(Io):
+    """Frictionless contact of the ``slave`` patch on the ``master`` patch (small sliding).
+
+    Penalty method with an active set: a slave node is in contact where its gap to the master
+    surface closes; the penalty stiffness is ``penalty * E / h`` per area (``E`` the largest
+    Young's modulus of the case, ``h`` the size of the master facet). Slave nodes farther than
+    ``search_distance`` from the master surface, or beside it, are never in contact."""
+
+    slave: str
+    master: str
+    penalty: float = Var(10.0, 1e-3, 1e6, "-", "penalty stiffness in units of E/h")
+    search_distance: float = Var(1e-3, 0.0, 1e3, "m", "largest initial gap that can close")
+
+
 class MechanicalSettings(Io):
     """Linear (thermo)elasticity, small strain. 2D meshes are plane strain or plane stress.
 
@@ -317,6 +332,15 @@ class MechanicalSettings(Io):
     #: ``direct``: LU (MUMPS); ``iterative``: CG with smoothed-aggregation AMG (GAMG) and the
     #: rigid body modes as near-null space, for large 3D meshes (much less memory than LU)
     linear_solver: Literal["direct", "iterative"] = "direct"
+    #: contact pairs between patches, solved by active-set iterations (quasi-static only)
+    contact: list[Contact] = Field(default_factory=list)
+    contact_iterations: int = Field(50, ge=1, le=1000)
+
+    @model_validator(mode="after")
+    def _check_contact(self) -> "MechanicalSettings":
+        if self.contact and self.dynamic:
+            raise ValueError("contact is quasi-static only")
+        return self
 
 
 class SolidCase(Io):
@@ -327,6 +351,8 @@ class SolidCase(Io):
 
     mesh: MeshSpec
     material: Material = ALUMINIUM
+    #: materials of named bodies (volume physical groups of a gmsh mesh); other cells: ``material``
+    materials: dict[str, Material] = Field(default_factory=dict)
     thermal: Optional[ThermalSettings] = None
     mechanical: Optional[MechanicalSettings] = None
 

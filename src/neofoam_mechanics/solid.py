@@ -46,6 +46,7 @@ from neofoam_mechanics.io import (
     FixedComponents,
     FixedTemperature,
     HeatFlux,
+    Material,
     Pressure,
     SolidCase,
     SolidResult,
@@ -360,6 +361,37 @@ class ThermalInterface:
 # mechanical
 
 
+def _lame(mat: Material, plane_stress: bool) -> tuple[float, float, float]:
+    """Lame's constants and the thermal stress modulus ``beta`` of one material."""
+    E, nu, alpha = mat.E, mat.nu, mat.alpha
+    lam = E * nu / ((1 + nu) * (1 - 2 * nu))
+    mu = E / (2 * (1 + nu))
+    if plane_stress:
+        lam = 2 * lam * mu / (lam + 2 * mu)
+        return lam, mu, E * alpha / (1 - nu)
+    return lam, mu, (3 * lam + 2 * mu) * alpha
+
+
+def _lame_fields(region: "SolidRegion", plane_stress: bool) -> tuple[Any, Any, Any]:
+    """``_lame`` per cell (DG0) from the case's ``materials`` of named bodies."""
+    mesh, case = region.mesh, region.case
+    if mesh.cell_tags is None:
+        raise ValueError("materials per body need a mesh with volume physical groups")
+    if unknown := set(case.materials) - set(mesh.volumes):
+        raise ValueError(f"unknown bodies {sorted(unknown)}; the mesh has {sorted(mesh.volumes)}")
+    W = fem.functionspace(mesh.mesh, ("DG", 0))
+    fields = [fem.Function(W, name=n) for n in ("lambda", "mu", "beta")]
+    for f, value in zip(fields, _lame(case.material, plane_stress), strict=True):
+        f.x.array[:] = value
+    for name, mat in case.materials.items():
+        cells = mesh.cell_tags.find(mesh.volumes[name])
+        for f, value in zip(fields, _lame(mat, plane_stress), strict=True):
+            f.x.array[cells] = value
+    for f in fields:
+        f.x.scatter_forward()
+    return fields[0], fields[1], fields[2]
+
+
 class MechanicalProblem:
     """Linear thermoelasticity on the region's mesh (see the module docstring)."""
 
@@ -372,16 +404,12 @@ class MechanicalProblem:
         gdim = msh.geometry.dim
         self.gdim = gdim
         mat = region.case.material
-        E, nu, alpha = mat.E, mat.nu, mat.alpha
-        lam = E * nu / ((1 + nu) * (1 - 2 * nu))
-        mu = E / (2 * (1 + nu))
         plane_stress = gdim == 2 and settings.plane == "stress"
-        if plane_stress:
-            lam = 2 * lam * mu / (lam + 2 * mu)
-            beta = E * alpha / (1 - nu)
-        else:
-            beta = (3 * lam + 2 * mu) * alpha
+        lam, mu, beta = _lame(mat, plane_stress)
+        if region.case.materials:  # per body: piecewise constant fields over the cell tags
+            lam, mu, beta = _lame_fields(region, plane_stress)
         self._lam, self._mu, self._beta, self._plane_stress = lam, mu, beta, plane_stress
+        self.E_max = max([mat.E, *(m.E for m in region.case.materials.values())])
 
         self.V = fem.functionspace(msh, ("Lagrange", settings.degree, (gdim,)))
         self.u = fem.Function(self.V, name="u")
@@ -438,6 +466,16 @@ class MechanicalProblem:
             a = ufl.inner(self.sigma(u), self.eps(v)) * dx
             L = loads
         iterative = settings.linear_solver == "iterative"
+        self.a, self.L, self.bcs = a, L, bcs
+        self._interfaces: dict[str, MechanicalInterface] = {}
+        self._von_mises: Optional[fem.Function] = None
+        self._contact: Optional[Any] = None
+        self._problem: Optional[LinearProblem] = None
+        if settings.contact:  # the contact solver assembles and solves on its own
+            from neofoam_mechanics.contact import ContactSolver
+
+            self._contact = ContactSolver(self, settings.contact, settings.contact_iterations)
+            return
         self._problem = LinearProblem(
             a,
             L,
@@ -448,8 +486,6 @@ class MechanicalProblem:
         )
         if iterative:
             self._problem.A.setNearNullSpace(_rigid_body_modes(self.V))
-        self._interfaces: dict[str, MechanicalInterface] = {}
-        self._von_mises: Optional[fem.Function] = None
 
     # constitutive law ------------------------------------------------------------------------
 
@@ -530,8 +566,12 @@ class MechanicalProblem:
             self.a_old.x.array[:] = self.acceleration.x.array
 
     def solve(self, dt: Optional[float] = None) -> None:
+        if self._contact is not None:
+            self.contact_result = self._contact.solve()
+            return
         if self.settings.dynamic:
             self._dt.value = dt if dt is not None else self.settings.dt
+        assert self._problem is not None
         self._problem.solve()
         self.u.x.scatter_forward()
         if self.settings.dynamic:

@@ -32,6 +32,8 @@ class SolidMesh:
     facet_tags: dmesh.MeshTags
     patches: dict[str, int]
     cell_tags: Optional[dmesh.MeshTags] = None
+    #: named bodies (volume physical groups) -> cell tag
+    volumes: dict[str, int] = field(default_factory=dict)
     _facets: dict[str, np.ndarray] = field(default_factory=dict, repr=False)
 
     @property
@@ -139,8 +141,11 @@ def read_msh(
     }
     if data.facet_tags is None:
         raise ValueError(f"{path}: no facet physical groups (patches)")
+    volumes = {
+        name: int(group.tag) for name, group in data.physical_groups.items() if group.dim == tdim
+    }
     msh.topology.create_connectivity(tdim - 1, tdim)
-    return SolidMesh(msh, data.facet_tags, patches, data.cell_tags)
+    return SolidMesh(msh, data.facet_tags, patches, data.cell_tags, volumes=volumes)
 
 
 def step_to_msh(
