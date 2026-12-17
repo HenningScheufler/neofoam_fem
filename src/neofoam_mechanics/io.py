@@ -313,7 +313,10 @@ class Contact(Io):
     largest Young's modulus of the case, ``h`` the size of the master facet). Slave nodes farther
     than ``search_distance`` from the master surface, or beside it, are never in contact.
 
-    ``method: nitsche`` integrates the contact pressure over both patches (dolfinx_contact)."""
+    ``method: nitsche`` integrates the contact pressure over both patches (dolfinx_contact).
+
+    ``method: flexibility`` reduces the problem to the contact nodes by their compliance matrix:
+    no parameter and no penetration, but a direct solver and one solve per contact node."""
 
     slave: str
     master: str
@@ -321,8 +324,10 @@ class Contact(Io):
     search_distance: float = Var(1e-3, 0.0, 1e3, "m", "largest initial gap that can close")
     #: ``penalty``: node-to-surface penalty with an active set (built in, frictionless);
     #: ``nitsche``: unbiased Nitsche from the optional package dolfinx_contact (consistent,
-    #: so far less penetration; optional Coulomb friction). All pairs of a case use one method.
-    method: Literal["penalty", "nitsche"] = "penalty"
+    #: so far less penetration; optional Coulomb friction);
+    #: ``flexibility``: compliance matrix of the contact nodes (built in, frictionless, serial).
+    #: All pairs of a case use one method.
+    method: Literal["penalty", "nitsche", "flexibility"] = "penalty"
     nitsche_gamma: float = Var(10.0, 1e-3, 1e6, "-", "Nitsche stabilisation in units of E/h")
     friction: float = Var(0.0, 0.0, 10.0, "-", "Coulomb friction coefficient (nitsche only)")
 
@@ -355,7 +360,7 @@ class MechanicalSettings(Io):
             raise ValueError("contact is quasi-static only")
         if len({c.method for c in self.contact}) > 1:
             raise ValueError("all contact pairs of a case must use the same method")
-        if any(c.friction > 0 and c.method == "penalty" for c in self.contact):
+        if any(c.friction > 0 and c.method != "nitsche" for c in self.contact):
             raise ValueError("friction needs contact method 'nitsche'")
         return self
 

@@ -478,6 +478,12 @@ class MechanicalProblem:
                 self._contact = NitscheContactSolver(
                     self, settings.contact, settings.contact_iterations
                 )
+            elif settings.contact[0].method == "flexibility":
+                from neofoam_mechanics.contact_flexibility import FlexibilityContactSolver
+
+                self._contact = FlexibilityContactSolver(
+                    self, settings.contact, settings.contact_iterations
+                )
             else:
                 from neofoam_mechanics.contact import ContactSolver
 

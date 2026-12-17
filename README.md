@@ -116,6 +116,10 @@ with the plate as `fenicsxSolid`: mean plate-top temperature 303.880 K, the tuto
   shortening on two stacked cubes), because the master side takes the load at the vertices only.
   `method: nitsche` (optional package dolfinx_contact, `pixi run install-dolfinx-contact`) has
   no such error, supports Coulomb `friction` and runs in parallel (`mpirun -n 4 ...`).
+  `method: flexibility` is built in, serial and frictionless: it reduces the problem to the
+  contact nodes by their compliance matrix (the method of CoFEBEM), without penetration or a
+  parameter. Other surface shapes (tolerances) then cost milliseconds, but the matrix is dense
+  and needs a direct solver and one solve per contact node: use one thread and a moderate mesh.
 * Serial only (no MPI-parallel coupled runs tested); mapping in the loop is the stack's
   nearest-neighbour (the conservative `Projection` is for one-way use).
 * von Mises maxima at rigid supports and sharp corners are singular (mesh dependent); the

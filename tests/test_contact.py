@@ -1,4 +1,4 @@
-"""Contact (penalty, Nitsche) and materials per body, on two stacked blocks (gmsh, two volumes).
+"""Contact (penalty, Nitsche, flexibility) and materials per body, on two stacked blocks (gmsh).
 
 Pressed together, the blocks carry the load through the contact: uniaxial stress p everywhere and
 the contact force p * A. Pulled apart, the contact opens and the lower block stays unloaded. Two
@@ -311,3 +311,56 @@ def test_nitsche_contact_is_the_same_in_parallel(tmp_path: Path, linear_solver: 
 def test_friction_needs_the_nitsche_method() -> None:
     with pytest.raises(ValueError, match="nitsche"):
         MechanicalSettings(contact=[Contact(slave="a", master="b", friction=0.2)])
+
+
+def test_flexibility_contact_carries_the_load_without_penetration(tmp_path: Path) -> None:
+    """The upper block is held by the contact alone: its free rigid motions are unknowns."""
+    region = _contact_case(_blocks(tmp_path / "blocks.msh", glued=False), -P, method="flexibility")
+    region.mechanical.solve()
+    result = region.mechanical.contact_result
+
+    assert result.converged
+    assert result.force == pytest.approx(P * L * L, rel=1e-9)
+    assert result.min_gap > -1e-15
+    vm = region.mechanical.von_mises()
+    x = vm.function_space.tabulate_dof_coordinates()
+    upper = (x[:, 2] > 1.3 * H) & (x[:, 2] < 1.7 * H)
+    assert np.median(vm.x.array[upper]) == pytest.approx(P, rel=0.02)
+
+
+def test_flexibility_lifted_block_separates(tmp_path: Path) -> None:
+    lift = 1e-6
+    path = _blocks(tmp_path / "blocks.msh", glued=False)
+    mech = MechanicalSettings(
+        degree=1,
+        patches={**_support(), "top": Displacement(value=(0.0, 0.0, lift))},
+        contact=[Contact(slave="upper_face", master="lower_face", method="flexibility")],
+    )
+    region = SolidRegion(
+        SolidCase(mesh=GmshFile(path=path, gdim=3), material=STEEL, mechanical=mech)
+    )
+    region.mechanical.solve()
+    result = region.mechanical.contact_result
+
+    assert result.converged
+    assert result.active == 0
+    assert result.force == 0.0
+    assert result.min_gap == pytest.approx(lift, rel=1e-3)
+
+
+def test_flexibility_solves_another_gap_without_a_new_factorisation(tmp_path: Path) -> None:
+    """A gap in one half of the interface moves the load to the other half, up to a tilt."""
+    region = _contact_case(_blocks(tmp_path / "blocks.msh", glued=False), -P, method="flexibility")
+    contact = region.mechanical._contact
+    half = contact.x[:, 0] > L / 2
+    contact.gap0[half] += 1e-6
+    region.mechanical.solve()
+    result = region.mechanical.contact_result
+
+    assert result.converged
+    assert result.force == pytest.approx(P * L * L, rel=1e-9)
+    # moment balance: the resultant stays on the axis, so some of the far half must close
+    centre = (contact.force @ contact.x[:, :2]) / contact.force.sum()
+    assert centre == pytest.approx([L / 2, L / 2], rel=1e-6)
+    assert contact.force[half].sum() < 0.5001 * result.force
+    assert contact.gap[half].max() > 1e-7
