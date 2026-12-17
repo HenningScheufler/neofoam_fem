@@ -18,7 +18,7 @@ than ``search_distance`` from it are never in contact.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -38,6 +38,10 @@ if TYPE_CHECKING:
 __all__ = ["ContactPairs", "ContactResult", "ContactSolver"]
 
 
+#: Rebuild the preconditioner when more than this share of the slave nodes opened or closed.
+REBUILD_FRACTION = 0.05
+
+
 @dataclass
 class ContactResult:
     """The state after a contact solve."""
@@ -48,6 +52,8 @@ class ContactResult:
     active: int
     force: float  # N, sum of the contact forces (normal)
     min_gap: float  # m, most negative gap (penetration of the penalty method)
+    linear_iterations: list[int] = field(default_factory=list)  # Krylov iterations per pass
+    preconditioner_setups: int = 0  # passes that rebuilt the preconditioner
 
 
 @dataclass
@@ -222,6 +228,10 @@ class ContactSolver:
             options[prefix + key] = value
         self._ksp.setFromOptions()
         self._null = _rigid_body_modes(V) if self._iterative else None
+        if self._iterative:
+            # each pass starts from the previous pass's displacement (the default convergence
+            # test is relative to ||b||, so a good start saves iterations, not accuracy)
+            self._ksp.setInitialGuessNonzero(True)
 
     def _penalty(self, active: list[np.ndarray]) -> tuple[PETSc.Mat, np.ndarray]:
         """Penalty matrix and right-hand side of the active pairs."""
@@ -289,6 +299,11 @@ class ContactSolver:
         active = [np.ones(len(p.slave), dtype=bool) for p in self.pairs]  # start closed
         converged = False
         x = self._b.duplicate()
+        x.set(0.0)
+        changed = len(active)  # force a preconditioner setup on the first pass
+        candidates = sum(len(p.slave) for p in self.pairs)
+        linear_iterations: list[int] = []
+        setups = 0
         for iteration in range(1, self.max_iterations + 1):
             P, rhs = self._penalty(active)
             A = self._A.copy()
@@ -300,15 +315,24 @@ class ContactSolver:
             if self._null is not None:
                 A.setNearNullSpace(self._null)
             self._ksp.setOperators(A)
-            self._ksp.setFromOptions()
+            # the stiffness changes only on the slave nodes that opened or closed: keep the
+            # preconditioner unless many did (it stays SPD, so CG still converges)
+            # (LU is the solve itself: always refactor)
+            rebuild = (
+                not self._iterative or iteration == 1 or changed > REBUILD_FRACTION * candidates
+            )
+            self._ksp.getPC().setReusePreconditioner(not rebuild)
+            setups += int(rebuild)
             self._ksp.solve(b, x)
+            linear_iterations.append(self._ksp.getIterationNumber())
             u.x.array[:] = x.array
             u.x.scatter_forward()
             A.destroy()
             b.destroy()
             values = u.x.array.reshape(-1, 3)
             new = [p.gaps(values) < 0.0 for p in self.pairs]
-            if all(np.array_equal(a, n) for a, n in zip(active, new, strict=True)):
+            changed = sum(int((a != n).sum()) for a, n in zip(active, new, strict=True))
+            if changed == 0:
                 converged = True
                 break
             active = new
@@ -326,4 +350,6 @@ class ContactSolver:
             active=int(sum(int(a.sum()) for a in active)),
             force=force,
             min_gap=float(min(g.min() for g in gaps)),
+            linear_iterations=linear_iterations,
+            preconditioner_setups=setups,
         )

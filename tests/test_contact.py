@@ -67,9 +67,10 @@ def _support() -> dict:  # type: ignore[type-arg]
     return {"bottom": FixedComponents(components=("x", "y", "z"))}
 
 
-def _contact_case(path: Path, traction: float) -> SolidRegion:
+def _contact_case(path: Path, traction: float, linear_solver: str = "direct") -> SolidRegion:
     mech = MechanicalSettings(
         degree=2,
+        linear_solver=linear_solver,  # type: ignore[arg-type]
         patches={**_support(), "top": Traction(value=(0.0, 0.0, traction))},
         contact=[Contact(slave="upper_face", master="lower_face", penalty=100.0)],
     )
@@ -140,3 +141,21 @@ def test_two_materials_in_series_stretch_by_the_sum(tmp_path: Path) -> None:
     top = np.isclose(x[:, 2], 2 * H)
     expected = P * H / STEEL.E + P * H / SOFT.E
     assert np.mean(u[top, 2]) == pytest.approx(expected, rel=1e-6)
+
+
+def test_the_iterative_solver_gives_the_direct_solution(tmp_path: Path) -> None:
+    """CG + AMG starts each active-set pass from the last one and keeps its preconditioner
+    while few nodes switch; the result is the direct solver's."""
+    path = _blocks(tmp_path / "blocks.msh", glued=False)
+    results = {}
+    for solver in ("direct", "iterative"):
+        region = _contact_case(path, traction=-P, linear_solver=solver)
+        region.mechanical.solve()  # type: ignore[union-attr]
+        results[solver] = region.mechanical.contact_result  # type: ignore[union-attr]
+
+    direct, iterative = results["direct"], results["iterative"]
+    assert iterative.converged
+    assert iterative.force == pytest.approx(direct.force, rel=1e-6)
+    assert iterative.active == direct.active
+    assert len(iterative.linear_iterations) == iterative.iterations
+    assert 1 <= iterative.preconditioner_setups <= iterative.iterations
