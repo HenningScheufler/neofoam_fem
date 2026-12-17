@@ -58,3 +58,21 @@ def test_mcp_writes_a_case_the_solver_reads(tmp_path: Path) -> None:
     assert case.mechanical is not None
     assert case.mechanical.patches["xmax"].value == (0.0, 0.0, -1e3)
     assert (tmp_path / "constant" / "solid.yaml").is_file()
+
+
+def test_mcp_writes_a_gmsh_case(tmp_path: Path) -> None:
+    from neofoam.mcp import tools
+
+    from neofoam_mechanics.region import load_case
+
+    solver = _solver()
+    solid = {
+        "mesh": {"type": "gmsh", "path": "constant/part.msh", "gdim": 3, "scale": 1e-3},
+        "mechanical": {"patches": {"top": {"type": "fixed"}}},
+    }
+    tools.save_case(solver, {"solid_case_config": solid}, str(tmp_path))
+
+    case = load_case(tmp_path)
+
+    assert str(case.mesh.path) == "constant/part.msh"  # type: ignore[union-attr]
+    assert case.mesh.scale == 1e-3  # type: ignore[union-attr]

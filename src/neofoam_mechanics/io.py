@@ -21,7 +21,7 @@ from collections.abc import Collection, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any, Literal, Optional, Union
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_serializer, model_validator
 from pydantic.fields import FieldInfo
 
 if TYPE_CHECKING:  # gemseo is only needed for design_space
@@ -276,6 +276,11 @@ class GmshFile(Io):
     path: Path
     gdim: int = Field(3, ge=2, le=3)
     scale: float = Var(1.0, 1e-9, 1e9, "-", "coordinate scale (e.g. 1e-3 for mm)")
+
+    @field_serializer("path")
+    def _path_as_text(self, path: Path) -> str:
+        """A plain string, so the case writes as YAML (NeoFOAM's ``save_case``)."""
+        return str(path)
 
 
 MeshSpec = Annotated[Union[Interval, Rectangle, Box, GmshFile], Field(discriminator="type")]
