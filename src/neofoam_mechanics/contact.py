@@ -19,7 +19,7 @@ than ``search_distance`` from it are never in contact.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import ufl
@@ -60,6 +60,7 @@ class ContactPairs:
     normal: np.ndarray  # (n, 3) master outward normal
     gap0: np.ndarray  # (n,) initial gap
     stiffness: np.ndarray  # (n,) k * A in N/m
+    area: np.ndarray  # (n,) lumped slave area in m^2
 
     def gaps(self, u: np.ndarray) -> np.ndarray:
         """Gaps for the displacement ``u`` (nodes x 3)."""
@@ -172,6 +173,7 @@ def build_pairs(problem: "MechanicalProblem", contact: Contact) -> ContactPairs:
         normal=np.array(normals).reshape(-1, 3),
         gap0=np.array(gap0),
         stiffness=stiffness,
+        area=area_array[slave[keep_arr]],
     )
 
 
@@ -185,6 +187,7 @@ class ContactSolver:
             raise NotImplementedError("contact runs in serial only")
         self.problem = problem
         self.max_iterations = max_iterations
+        self.contacts = contacts
         self.pairs = [build_pairs(problem, c) for c in contacts]
         for contact, pairs in zip(contacts, self.pairs, strict=True):
             if len(pairs.slave) == 0:
@@ -258,6 +261,27 @@ class ContactSolver:
             P.setValue(int(i), int(j), float(val), addv=PETSc.InsertMode.ADD_VALUES)
         P.assemble()
         return P, rhs
+
+    def pair_states(self) -> list[dict[str, Any]]:
+        """Per contact pair at the current displacement: ``slave``, ``master``, the normal
+        ``force`` (N), the ``active`` (closed) slave nodes, their ``area`` (m^2) and ``min_gap``
+        (m, negative: penetration)."""
+        values = self.problem.u.x.array.reshape(-1, 3)
+        states = []
+        for contact, pairs in zip(self.contacts, self.pairs, strict=True):
+            gaps = pairs.gaps(values)
+            closed = gaps < 0.0
+            states.append(
+                {
+                    "slave": contact.slave,
+                    "master": contact.master,
+                    "force": float((pairs.stiffness * np.maximum(-gaps, 0.0)).sum()),
+                    "active": int(closed.sum()),
+                    "area": float(pairs.area[closed].sum()),
+                    "min_gap": float(gaps.min()),
+                }
+            )
+        return states
 
     def solve(self) -> ContactResult:
         problem = self.problem

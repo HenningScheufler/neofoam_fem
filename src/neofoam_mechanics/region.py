@@ -56,11 +56,16 @@ from neofoam.framework.initialization import model as init_model
 from neofoam.framework.model import ModelRuntime
 from neofoam.framework.operations import IterativeOp, Operation, Operations, StepBuilder
 from neofoam.framework.solver import Solver
+from neofoam.framework.solver.runtime import core_model
 from neofoam.framework.types import OperationMetadata, Schedule
 from neofoam.io import YAML, BaseConfig, IOStrategy
+from neofoam.postprocess import PostProcessConfig, postProcess
 from neofoam.solver.regions import NearWallTemperature, WallDisplacement, WallTraction
 
 from neofoam_mechanics import _mpi
+from neofoam_mechanics import (
+    postprocess as _postprocess,  # noqa: F401  # registers the solid sources
+)
 from neofoam_mechanics.io import CoupledConduction, CoupledForce, SolidCase
 
 __all__ = [
@@ -276,19 +281,21 @@ def create_init(case_dir: Optional[Path] = None, region: Optional[str] = None) -
             name="solutionLoop_main",
             config=ControlDictConfig.load(case_dir=resolved_case_dir),
         )
+        # the region's tables (system/<region>/postProcess.yaml), stepped last
+        post = postProcess.instantiate(resolved_case_dir, "main", mesh_region=region or "region0")
         return LoadResult(
-            core_models=[loop, load_case(resolved_case_dir, region)], optional_models=[]
+            core_models=[loop, load_case(resolved_case_dir, region), post], optional_models=[]
         )
 
     @spec_builder.build
     def build_lazy(core_models: list[Any], optional_models: list[Any]) -> list[InitStep]:
-        loop, case = core_models
+        loop, case, post = core_models
 
         def create_solid(_ctx: dict[str, Any]) -> Any:
             return SolidModel(case, resolved_case_dir, region)
 
         builder = InitializerBuilder()
-        builder.add_core_models([("solution_loop_model", loop)])
+        builder.add_core_models([("solution_loop_model", loop), ("post_process_model", post)])
         builder.add(
             init_model("solutionLoop", lambda _ctx: loop, depends_on=["models.solution_loop"])
         )
@@ -319,6 +326,7 @@ def create_init(case_dir: Optional[Path] = None, region: Optional[str] = None) -
 fenicsxSolid = Solver("fenicsxSolid")
 fenicsxSolid.config(ControlDictConfig)
 fenicsxSolid.config(SolidCaseConfig)
+fenicsxSolid.config(PostProcessConfig)  # in-situ tables (system/postProcess.yaml)
 fenicsxSolid.on_instantiate = _mpi.start
 
 
@@ -338,8 +346,10 @@ def initialize(self: Any) -> Context:
 
 @fenicsxSolid.execution_graph_step
 def execution_graph(self: Any, ctx: Context) -> tuple[StepBuilder, Operations]:
-    """The time loop: start step -> solve (T, then D; wrapped by a coupling loop) -> write."""
+    """The time loop: start step -> solve (T, then D; wrapped by a coupling loop) -> write ->
+    the postProcess tables."""
     loop_ops = Operations(ctx.models["solutionLoop"].operations)
+    post_ops = Operations(core_model(self.state, "postProcess").operations)
     builder = StepBuilder()
     time_loop_op = Operation(
         func=IterativeOp(SolutionLoopPredicate()),
@@ -351,6 +361,9 @@ def execution_graph(self: Any, ctx: Context) -> tuple[StepBuilder, Operations]:
         time_builder.step(self.operations["start_step"])
         time_builder.step(self.operations["solve_solid"])
         time_builder.step(self.operations["write_output"])
+        # pure readers, last: a CSV row and the results just written agree
+        for op in post_ops:
+            time_builder.step(op)
     return builder, Operations()
 
 
