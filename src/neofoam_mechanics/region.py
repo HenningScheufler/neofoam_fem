@@ -40,7 +40,6 @@ from pathlib import Path
 from typing import Any, Optional
 
 import numpy as np
-import yaml
 from neofoam.algorithms.solution_loop.config import TimeControlConfig
 from neofoam.algorithms.solution_loop.solution_loop import SolutionLoopPredicate, solutionLoop
 from neofoam.framework.context import Context
@@ -58,13 +57,20 @@ from neofoam.framework.model import ModelRuntime
 from neofoam.framework.operations import IterativeOp, Operation, Operations, StepBuilder
 from neofoam.framework.solver import Solver
 from neofoam.framework.types import OperationMetadata, Schedule
-from neofoam.io import YAML, IOStrategy
+from neofoam.io import YAML, BaseConfig, IOStrategy
 from neofoam.solver.regions import NearWallTemperature, WallDisplacement, WallTraction
 
 from neofoam_mechanics import _mpi
 from neofoam_mechanics.io import CoupledConduction, CoupledForce, SolidCase
 
-__all__ = ["ControlDictConfig", "coupled_ports", "fenicsxSolid", "load_case", "run"]
+__all__ = [
+    "ControlDictConfig",
+    "SolidCaseConfig",
+    "coupled_ports",
+    "fenicsxSolid",
+    "load_case",
+    "run",
+]
 
 CASE_FILE = "solid.yaml"
 
@@ -73,6 +79,14 @@ CASE_FILE = "solid.yaml"
 class ControlDictConfig(TimeControlConfig):
     """``system/controlDict.yaml``: the case's time control (a multiRun case's
     ``participants`` are ignored)."""
+
+
+@IOStrategy(YAML(f"constant/{CASE_FILE}"))
+class SolidCaseConfig(SolidCase, BaseConfig):
+    """``constant/<region>/solid.yaml``: the solid region (mesh, materials, the thermal and
+    the mechanical problem with its supports, loads and contact pairs). Declared as a NeoFOAM
+    config, so NeoFOAM's case tools (MCP ``list_configs``, ``config_schema``, ``save_case``,
+    ``validate_case``) author it like any other solver's files."""
 
 
 def case_file(case_dir: Path, region: Optional[str]) -> Path:
@@ -84,7 +98,7 @@ def load_case(case_dir: Path = Path("."), region: Optional[str] = None) -> Solid
     path = case_file(case_dir, region)
     if not path.is_file():
         raise FileNotFoundError(f"fenicsxSolid needs {path}")
-    return SolidCase.model_validate(yaml.safe_load(path.read_text()))
+    return SolidCaseConfig.load(case_dir=case_dir, mesh_region=region or "region0")
 
 
 def _pad3(rows: np.ndarray) -> np.ndarray:
@@ -304,6 +318,7 @@ def create_init(case_dir: Optional[Path] = None, region: Optional[str] = None) -
 
 fenicsxSolid = Solver("fenicsxSolid")
 fenicsxSolid.config(ControlDictConfig)
+fenicsxSolid.config(SolidCaseConfig)
 fenicsxSolid.on_instantiate = _mpi.start
 
 

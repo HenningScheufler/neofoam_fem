@@ -1,0 +1,60 @@
+"""``solid.yaml`` is a NeoFOAM config of fenicsxSolid: NeoFOAM's MCP case tools list it, give
+its schema (with contact pairs and materials per body) and write it; the solver reads it back."""
+
+from pathlib import Path
+
+import pytest
+
+pytestmark = pytest.mark.neofoam
+
+
+def _solver():  # type: ignore[no-untyped-def]
+    pytest.importorskip("neofoam.mcp.tools", exc_type=ImportError)
+    from neofoam_mechanics import plugin
+
+    plugin.install()
+    from neofoam.mcp.registry import resolve_solver
+
+    return resolve_solver("fenicsxSolid")
+
+
+def test_mcp_lists_the_solid_case_with_its_schema() -> None:
+    from neofoam.mcp import tools
+
+    solver = _solver()
+    configs = {c.name: c for c in tools.list_configs(solver)}
+
+    assert configs["solid_case_config"].file == "constant/solid.yaml"
+    schema = tools.config_schema(solver, "solid_case_config").json_schema
+    assert {"Contact", "Material", "GmshFile"} <= set(schema["$defs"])
+    assert "materials" in schema["properties"]
+
+
+def test_mcp_writes_a_case_the_solver_reads(tmp_path: Path) -> None:
+    from neofoam.mcp import tools
+
+    from neofoam_mechanics.region import load_case
+
+    solver = _solver()
+    solid = {
+        "mesh": {"type": "box", "lengths": [1.0, 0.1, 0.1], "cells": [10, 2, 2]},
+        "materials": {},
+        "mechanical": {
+            "degree": 1,
+            "patches": {
+                "xmin": {"type": "fixed"},
+                "xmax": {"type": "traction", "value": [0.0, 0.0, -1e3]},
+            },
+            "contact": [],
+        },
+    }
+    control = {"startTime": 0.0, "endTime": 1.0, "deltaT": 1.0, "writeInterval": 1.0}
+    keys = {c.name for c in tools.list_configs(solver)}
+    spec = {"solid_case_config": solid, "control_dict_config": control}
+    tools.save_case(solver, {k: v for k, v in spec.items() if k in keys}, str(tmp_path))
+
+    case = load_case(tmp_path)
+
+    assert case.mechanical is not None
+    assert case.mechanical.patches["xmax"].value == (0.0, 0.0, -1e3)
+    assert (tmp_path / "constant" / "solid.yaml").is_file()
