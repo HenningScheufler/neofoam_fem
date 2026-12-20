@@ -10,7 +10,7 @@ models with units and limits, a GEMSEO discipline wrapper.
 ```bash
 pixi install
 pixi run install-neofoam   # clones NeoFOAM simplify-mp/9-precice-fsi into ext/NeoFOAM-simplify-mp, builds it into build/neofoam-simplify-mp
-pixi run test              # 89 tests
+pixi run test              # 90 tests
 pixi run cold-plate        # examples/cold_plate_solid, every step under a 6 GB memory cap
 ```
 
@@ -23,9 +23,9 @@ pixi run cold-plate        # examples/cold_plate_solid, every step under a 6 GB 
 | `solid` | `SolidRegion`: `ThermalProblem` (Lagrange P_k, backward Euler or steady), `MechanicalProblem` (vector P_k; 3D, plane strain/stress; quasi-static or generalized-alpha dynamics; LU or CG+GAMG with rigid body near-null space), `von_mises()`, coupling views `ThermalInterface`/`MechanicalInterface`, `ResultWriter` (VTX) |
 | `mapping` | `NearestNeighbour` (the stack's mapping), `Projection` (lumped L2 projection of face data onto P1 patch nodes, conservative), `conservative_forces`, `SurfaceMesh` |
 | `sensitivity` | the shape gradient: how a smooth peak stress on a patch changes with every mesh node, by automatic differentiation and one adjoint solve |
-| `adjoint` | the optional model that runs it in `fenicsxSolid`: switched on by the list `gradients:` of `system/<region>/adjoint.yaml`, each entry written to `results/<region>/gradients/<name>.npz` (`value`, `nodes`); the table source `solidObjective` gives its value |
-| `models` | the family of `fenicsxSolid`'s optional models; NeoFOAM detects, builds and injects them from the case files |
-| `region` | `fenicsxSolid`, the NeoFOAM region solver (multiRun), its `@coupled` ports |
+| `adjoint` | the optional model that runs it in `solidFEM`: switched on by the list `gradients:` of `system/<region>/adjoint.yaml`, each entry written to `results/<region>/gradients/<name>.npz` (`value`, `nodes`); the table source `solidObjective` gives its value |
+| `models` | the family of `solidFEM`'s optional models; NeoFOAM detects, builds and injects them from the case files |
+| `region` | `solidFEM`, the NeoFOAM region solver (multiRun), its `@coupled` ports |
 | `plugin`, `solver`, `cli` | entry points, `neofoam-fem` CLI |
 | `discipline` | `@solid_case`: a solid case as a GEMSEO discipline (each sample in a fresh process, cached run dirs, peak memory logged) |
 
@@ -39,7 +39,7 @@ them in loops (`couplings`: serial/parallel, mapping, constant/Aitken/IQN-ILS pe
 convergence) that wrap the named operations of each region (`wraps`). A port is a `@coupled`
 object bound to a patch: it declares the data model it sends and the one it receives.
 
-`fenicsxSolid` runs `start_step` (once per time step) → `solve_solid` (wrapped by the coupling
+`solidFEM` runs `start_step` (once per time step) → `solve_solid` (wrapped by the coupling
 loop) → `write_output`, with general gmsh/STEP meshes in 2D and 3D, thermoelasticity with
 stresses, both thermal and mechanical coupled patches in one solid, one case file
 (`constant/<r>/solid.yaml`, a validated `SolidCase`), results in `results/<r>/solid.vtkhdf`
@@ -51,9 +51,9 @@ to 3D) its points:
 | `coupledConduction` (Robin) | `NearWallTemperature{T = T + q_out/h, kDelta = k/delta}` | `NearWallTemperature` | a `coupledMixed` patch of `T` |
 | `coupledForce` | `WallDisplacement{D}` | `WallTraction{traction}` | a `coupledDisplacement` patch |
 
-**Discovery.** This package declares `fenicsxSolid` in NeoFOAM's `neofoam.region_solvers`
-entry point group (`fenicsxSolid = neofoam_fem.region:fenicsxSolid`); NeoFOAM's solver
-registry resolves it from there. Run a coupled case with
+**Discovery.** This package declares `solidFEM` in NeoFOAM's `neofoam.region_solvers`
+entry point group (`solidFEM = neofoam_fem.region:solidFEM`), and under its former
+name `fenicsxSolid`; NeoFOAM's solver registry resolves it from there. Run a coupled case with
 
 ```bash
 cd <case> && pixi run --manifest-path <this repo>/pixi.toml python -m neofoam_fem.solver
@@ -94,12 +94,12 @@ oversubscribed the cores in coupled runs: 2 min 21 s vs 44 s).
 | iterative (CG+GAMG) vs LU | | < 1e-7 relative |
 | interface: projection of fluid faces onto a tet patch | `sum A_f h_f` | < 0.2 % (NN onto the coarse nodes: much larger) |
 | coupled Robin = convection BC; coupledForce initial pressure = pressure BC | | 1e-9 |
-| **multiRun**: NeoFOAM `heatConductionNeoN` (`coupledMixed`) ⇄ `fenicsxSolid`, composite slab, non-matching meshes, IQN-ILS | piecewise linear, interface 325 K | < 1e-6 K; flux into the solid exact to 1e-6 |
-| **multiRun FSI port**: a test "fluid" sending `WallTraction` ⇄ `fenicsxSolid` (2D plane stress P2 cantilever under the received traction) | `wL^4/8EI` | 0.8 %, and the fluid gets the displacement back |
+| **multiRun**: NeoFOAM `heatConductionNeoN` (`coupledMixed`) ⇄ `solidFEM`, composite slab, non-matching meshes, IQN-ILS | piecewise linear, interface 325 K | < 1e-6 K; flux into the solid exact to 1e-6 |
+| **multiRun FSI port**: a test "fluid" sending `WallTraction` ⇄ `solidFEM` (2D plane stress P2 cantilever under the received traction) | `wL^4/8EI` | 0.8 %, and the fluid gets the displacement back |
 | 5 in-process 3D P2 solves | RSS growth | 19 MB (< 200 MB) |
 
 Examples: [flow_over_heated_plate](examples/flow_over_heated_plate) (NeoFOAM's CHT tutorial
-with the plate as `fenicsxSolid`: mean plate-top temperature 303.880 K, the tutorial's
+with the plate as `solidFEM`: mean plate-top temperature 303.880 K, the tutorial's
 `heatConductionNeoN` plate 303.869 K) and [cold_plate_solid](examples/cold_plate_solid) (battery cold plate: standalone,
 2D coupled CHT with NeoFOAM, one-way CFD → 3D FEM, GEMSEO DOE).
 
@@ -112,7 +112,7 @@ with the plate as `fenicsxSolid`: mean plate-top temperature 303.880 K, the tuto
   coupling inside the solid is one-way (T → thermal strain).
 * **FSI with a real NeoFOAM fluid is not run**: the hooks are verified with a test fluid
   region; `perpendicularFlap` (pybFoam `incompressibleFluid` with mesh motion) with
-  `fenicsxSolid` (`dynamic: true`) was not attempted. Small strain only, no geometric
+  `solidFEM` (`dynamic: true`) was not attempted. Small strain only, no geometric
   nonlinearity; the dynamic (generalized-alpha) mode is implemented but not verified.
 * **Contact** is quasi-static with small sliding. `method: penalty` is built in, serial and
   frictionless; with `degree: 2` its interface is too soft, whatever the penalty (11 % more

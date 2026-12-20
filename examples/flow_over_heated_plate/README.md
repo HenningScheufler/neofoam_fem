@@ -1,12 +1,12 @@
-# Flow over a heated plate: fenicsxSolid in NeoFOAM's multiRun (CHT)
+# Flow over a heated plate: solidFEM in NeoFOAM's multiRun (CHT)
 
 NeoFOAM's `flowOverHeatedPlate` tutorial (NeoFOAM 0.4, `pr04/9-precice-fsi`; after preCICE's
-flow-over-heated-plate) with the plate as a **neofoam_fem `fenicsxSolid` region**
+flow-over-heated-plate) with the plate as a **neofoam_fem `solidFEM` region**
 instead of NeoFOAM's `heatConductionNeoN`:
 
 | | NeoFOAM tutorial | here |
 |---|---|---|
-| `system/controlDict.yaml` | `solid: heatConductionNeoN` | `solid: fenicsxSolid` |
+| `system/controlDict.yaml` | `solid: heatConductionNeoN` | `solid: solidFEM` |
 | solid case | `constant/solid/thermalProperties`, `0/solid/T`, blockMesh | `constant/solid/solid.yaml` (a `SolidCase`) |
 | fluid | `incompressibleFluid` (OpenFOAM), Boussinesq with gravity | `incompressibleFluidNeoN` (NeoN), Boussinesq without gravity (`g = 0`) |
 | coupled patches | `interface`: `coupledTemperature`, `top`: `coupledHeatFlux` (Dirichlet-Neumann) | `interface`: `coupledMixed`, `ymax`: `coupledConduction` (Robin-Robin) |
@@ -25,10 +25,10 @@ Result (t = 1 s, plate top, 101 points; `log.compare`):
 
 | | value |
 |---|---|
-| fenicsxSolid vs NeoFOAM's tutorial | max abs dT = 0.16 K, RMS 0.04 K |
-| mean wall temperature | fenicsxSolid 303.880 K, tutorial (`heatConductionNeoN`) 303.869 K; preCICE reference 303.77 K |
+| solidFEM vs NeoFOAM's tutorial | max abs dT = 0.16 K, RMS 0.04 K |
+| mean wall temperature | solidFEM 303.880 K, tutorial (`heatConductionNeoN`) 303.869 K; preCICE reference 303.77 K |
 
-The mean wall temperature is the one fenicsxSolid gave against NeoFOAM's FEniCSx plate on
+The mean wall temperature is the one solidFEM gave against NeoFOAM's FEniCSx plate on
 the multiphysics branch (`feat/fsi`). The tutorial's plate differs in its fluid solver,
 coupling (Dirichlet-Neumann) and discretization (finite volumes, 100 faces on the top), hence
 the local differences.

@@ -1,9 +1,10 @@
 """Entry points for ``neofoam solver <name>`` (``neofoam.solvers`` group): ``run(argv)``.
 
-``neofoam solver fenicsxSolid [-case DIR] [-region R]``
-    a standalone solid case (``constant/[R/]solid.yaml``, ``system/controlDict.yaml``).
+``neofoam solver solidFEM [-case DIR] [-region R]``
+    a standalone solid case (``constant/[R/]solid.yaml``, ``system/controlDict.yaml``);
+    also under its former name ``fenicsxSolid``.
 ``neofoam solver multiRunMechanics [-case DIR]``
-    NeoFOAM's ``multiRun`` (``fenicsxSolid`` resolvable in ``participants``); returns each
+    NeoFOAM's ``multiRun`` (``solidFEM`` resolvable in ``participants``); returns each
     region's final Context, by region.
 
 The same commands are ``neofoam-fem region`` / ``neofoam-fem multirun``.
@@ -31,17 +32,17 @@ def _enter_case(argv: list[str]) -> None:
 
 
 def run(argv: list[str]) -> Any:
-    """Run a fenicsxSolid case (``-case``, ``-region``) with NeoFOAM's time loop."""
+    """Run a solidFEM case (``-case``, ``-region``) with NeoFOAM's time loop."""
     from neofoam_fem.region import run as run_region
 
     _enter_case(argv)
-    print("neofoam_fem: solver fenicsxSolid", flush=True)
+    print("neofoam_fem: solver solidFEM", flush=True)
     return run_region(_option(argv, "-region"))
 
 
 def run_multi_region(argv: list[str]) -> Any:
     """Run NeoFOAM's multiRun on the case (``-case``); each region's final Context, by region.
-    NeoFOAM's registry resolves ``fenicsxSolid`` through this package's
+    NeoFOAM's registry resolves ``solidFEM`` through this package's
     ``neofoam.region_solvers`` entry point."""
     _enter_case(argv)
     # the package re-exports the spec under the module's name: import the module itself

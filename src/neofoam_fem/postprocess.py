@@ -2,7 +2,7 @@
 # NB: no ``from __future__ import annotations``: NeoFOAM injects the Context into a source's
 # ``resolve`` by matching ``param.annotation is Context`` literally.
 """Post-processing sources of the solid: NeoFOAM's in-situ tables (``system/postProcess.yaml``)
-for a fenicsxSolid region.
+for a solidFEM region.
 
 The sources hand NeoFOAM's nodes (selectors, ``max``, ``mean``, ``volIntegrate``,
 ``surfIntegrate``, ...) host numpy data on the solid's cells and boundary facets, so a solid
@@ -82,7 +82,7 @@ def _region(ctx: Any) -> Any:
     try:
         return ctx.models["solid"].region
     except KeyError:
-        raise KeyError("postProcess: a solid source needs a fenicsxSolid region") from None
+        raise KeyError("postProcess: a solid source needs a solidFEM region") from None
 
 
 def _dg0(region: Any) -> Any:

@@ -16,7 +16,7 @@ from pydantic import ValidationError
 pytest.importorskip("dolfinx")
 pytest.importorskip("neofoam.framework.coupling", reason="needs neofoam", exc_type=ImportError)
 
-from neofoam_fem.region import fenicsxSolid, load_case  # noqa: E402
+from neofoam_fem.region import load_case, solidFEM  # noqa: E402
 from neofoam_fem.region import run as run_solver  # noqa: E402
 
 pytestmark = pytest.mark.neofoam
@@ -129,7 +129,7 @@ def test_the_adjoint_runs_directly_behind_the_solve(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.chdir(_case(tmp_path, ADJOINT))
-    runtime = fenicsxSolid.instantiate()
+    runtime = solidFEM.instantiate()
 
     operations = runtime.resolve_operations(runtime.initialize())
 
@@ -202,7 +202,7 @@ def test_a_wrong_file_is_refused(
     monkeypatch.chdir(_case(tmp_path, {"gradients": gradients}))
 
     with pytest.raises(ValidationError):
-        fenicsxSolid.instantiate().initialize()
+        solidFEM.instantiate().initialize()
 
 
 COUPLED = {"patches": {"xmin": {"type": "fixed"}, "xmax": {"type": "coupledForce"}}}
@@ -223,19 +223,22 @@ def test_an_unsupported_case_is_refused_before_the_solve(
     monkeypatch.chdir(_case(tmp_path, adjoint, solid))
 
     with pytest.raises(Exception, match=message):
-        fenicsxSolid.instantiate().initialize()
+        solidFEM.instantiate().initialize()
 
 
 def test_neofoam_lists_the_adjoint_as_an_optional_model() -> None:
     from neofoam.framework.solver.configurations import model_catalog
 
-    (entry,) = [entry for entry in model_catalog(fenicsxSolid) if entry.name == "adjoint"]
+    (entry,) = [entry for entry in model_catalog(solidFEM) if entry.name == "adjoint"]
 
     assert not entry.required
     assert [config.__name__ for config in entry.dicts] == ["AdjointConfig"]
 
 
-def test_a_case_written_from_configs_runs_from_the_command_line(tmp_path: Path) -> None:
+@pytest.mark.parametrize("command", ["solidfem", "fenicsxsolid"], ids=["name", "former_name"])
+def test_a_case_written_from_configs_runs_from_the_command_line(
+    command: str, tmp_path: Path
+) -> None:
     """The way of a GEMSEO run or an agent: NeoFOAM writes the files, the command solves them."""
     tools = pytest.importorskip("neofoam.mcp.tools", exc_type=ImportError)
     configs = {
@@ -243,10 +246,8 @@ def test_a_case_written_from_configs_runs_from_the_command_line(tmp_path: Path) 
         "solid_case_config": SOLID,
         "adjoint_config": ADJOINT,
     }
-    tools.save_case(fenicsxSolid, configs, str(tmp_path))
+    tools.save_case(solidFEM, configs, str(tmp_path))
 
-    subprocess.run(
-        ["neofoam", "solver", "fenicsxsolid"], cwd=tmp_path, env=dict(os.environ), check=True
-    )
+    subprocess.run(["neofoam", "solver", command], cwd=tmp_path, env=dict(os.environ), check=True)
 
     assert _gradient(tmp_path)[0] > 0.0

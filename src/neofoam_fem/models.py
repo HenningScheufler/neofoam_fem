@@ -1,9 +1,9 @@
-"""The family of optional models of ``fenicsxSolid``, each switched on by its own case file.
+"""The family of optional models of ``solidFEM``, each switched on by its own case file.
 
 A model registers itself and declares its config; the solver then finds, builds and steps it
 without naming it::
 
-    mine = ModelSpec("mine").register_with(fenicsxSolidModel)
+    mine = ModelSpec("mine").register_with(solidFEMModel)
     mine.config(MineConfig)
 """
 
@@ -14,11 +14,11 @@ from neofoam.core.plugin_system import PluginSystem
 from neofoam.framework.model import ModelRuntime, ModelSpec
 from pydantic import BaseModel
 
-__all__ = ["fenicsxSolidModel"]
+__all__ = ["solidFEMModel"]
 
 
 @PluginSystem.register(discriminator_variable="model", discriminator="model_type")
-class fenicsxSolidModel(BaseModel):  # noqa: N801 (NeoFOAM names a family after its solver)
+class solidFEMModel(BaseModel):  # noqa: N801 (NeoFOAM names a family after its solver)
     """Plugin interface of the solver's optional models."""
 
     @classmethod

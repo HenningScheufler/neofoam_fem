@@ -1,4 +1,4 @@
-"""``models.solid`` of a ``fenicsxSolid`` region: the solid and its VTKHDF output.
+"""``models.solid`` of a ``solidFEM`` region: the solid and its VTKHDF output.
 
 In a module of its own, so an optional model can name the type of what it gets injected::
 

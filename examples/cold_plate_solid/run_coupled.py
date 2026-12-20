@@ -1,7 +1,7 @@
 """Coupled run (conjugate heat transfer) of a 2D section of the cold plate in NeoFOAM's
 multiRun: the coolant channel (NeoN ``incompressibleFluidNeoN``, laminar, with the energy
 equation of its Boussinesq model, no gravity) under the plate above it (neofoam_fem
-``fenicsxSolid``, steady conduction), coupled Robin-Robin (the fluid's ``coupledMixed``
+``solidFEM``, steady conduction), coupled Robin-Robin (the fluid's ``coupledMixed``
 against the plate's ``coupledConduction``, nearest-neighbour, IQN-ILS).
 
 From the coupled interface it derives the CFD heat transfer coefficient along the channel,
@@ -168,7 +168,7 @@ boundaryField
             "writeControl": "timeStep",
             "writeInterval": int(round(end / dt / 2)),
             "writePrecision": 10,
-            "participants": {"fluid": "incompressibleFluidNeoN", "plate": "fenicsxSolid"},
+            "participants": {"fluid": "incompressibleFluidNeoN", "plate": "solidFEM"},
         },
     )
     foam(

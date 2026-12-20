@@ -1,7 +1,7 @@
 # NB: no ``from __future__ import annotations`` — NeoFOAM's operations take ``ctx: Context``
 # and its dependency resolver matches ``param.annotation is Context``.
 
-"""``fenicsxSolid`` — the dolfinx solid as a NeoFOAM region solver (NeoFOAM 0.4, ``pr04/9``).
+"""``solidFEM`` — the dolfinx solid as a NeoFOAM region solver (NeoFOAM 0.4, ``pr04/9``).
 
 A region runs its own graph, as NeoFOAM's ``heatConductionNeoN`` does::
 
@@ -35,8 +35,8 @@ Results go to ``results/<r>/solid.vtkhdf`` (T, D, von Mises), through NeoN's ``n
 An optional model (:mod:`neofoam_fem.models`) is switched on by its file and adds its operations
 to the time loop.
 
-NeoFOAM's solver registry resolves ``fenicsxSolid`` through this package's
-``neofoam.region_solvers`` entry point.
+NeoFOAM's solver registry resolves ``solidFEM`` through this package's
+``neofoam.region_solvers`` entry point; ``fenicsxSolid``, the former name, still works.
 """
 
 from pathlib import Path
@@ -71,7 +71,7 @@ from neofoam_fem import (
     postprocess as _postprocess,  # noqa: F401  # registers the solid sources
 )
 from neofoam_fem.io import CoupledConduction, CoupledForce, SolidCase
-from neofoam_fem.models import fenicsxSolidModel
+from neofoam_fem.models import solidFEMModel
 from neofoam_fem.solid_model import SolidModel
 
 __all__ = [
@@ -79,6 +79,7 @@ __all__ = [
     "SolidCaseConfig",
     "coupled_ports",
     "fenicsxSolid",
+    "solidFEM",
     "load_case",
     "run",
 ]
@@ -108,7 +109,7 @@ def load_case(case_dir: Path = Path("."), region: Optional[str] = None) -> Solid
     """The region's :class:`SolidCase` from ``constant/<region>/solid.yaml``."""
     path = case_file(case_dir, region)
     if not path.is_file():
-        raise FileNotFoundError(f"fenicsxSolid needs {path}")
+        raise FileNotFoundError(f"solidFEM needs {path}")
     return SolidCaseConfig.load(case_dir=case_dir, mesh_region=region or "region0")
 
 
@@ -198,8 +199,8 @@ class SolidGeometry:
 
 
 def create_init(case_dir: Optional[Path] = None, region: Optional[str] = None) -> StagedInitRunner:
-    """The staged initialization of one fenicsxSolid region (like heatConductionNeoN's)."""
-    spec_builder = StagedInitSpec.build("fenicsxSolid")
+    """The staged initialization of one solidFEM region (like heatConductionNeoN's)."""
+    spec_builder = StagedInitSpec.build("solidFEM")
     resolved_case_dir = case_dir or Path(".")
 
     @spec_builder.load
@@ -213,9 +214,7 @@ def create_init(case_dir: Optional[Path] = None, region: Optional[str] = None) -
         post = postProcess.instantiate(resolved_case_dir, "main", mesh_region=region or "region0")
         return LoadResult(
             core_models=[loop, load_case(resolved_case_dir, region), post],
-            optional_models=fenicsxSolid.detect_optional_models(
-                resolved_case_dir, region or "region0"
-            ),
+            optional_models=solidFEM.detect_optional_models(resolved_case_dir, region or "region0"),
         )
 
     @spec_builder.build
@@ -257,15 +256,15 @@ def create_init(case_dir: Optional[Path] = None, region: Optional[str] = None) -
     return StagedInitRunner(spec_builder.finalize(), region=region)
 
 
-fenicsxSolid = Solver("fenicsxSolid")
-fenicsxSolid.config(ControlDictConfig)
-fenicsxSolid.config(SolidCaseConfig)
-fenicsxSolid.config(PostProcessConfig)  # in-situ tables (system/postProcess.yaml)
-fenicsxSolid.models(fenicsxSolidModel)  # optional: each switched on by its own file
-fenicsxSolid.on_instantiate = _mpi.start
+solidFEM = Solver("solidFEM")
+solidFEM.config(ControlDictConfig)
+solidFEM.config(SolidCaseConfig)
+solidFEM.config(PostProcessConfig)  # in-situ tables (system/postProcess.yaml)
+solidFEM.models(solidFEMModel)  # optional: each switched on by its own file
+solidFEM.on_instantiate = _mpi.start
 
 
-@fenicsxSolid.initializer
+@solidFEM.initializer
 def initialize(self: Any) -> Context:
     """Initialize the runtime's region (the whole case when it has none) and its ports."""
     init = create_init(region=self.region)
@@ -280,7 +279,7 @@ def initialize(self: Any) -> Context:
     return ctx
 
 
-@fenicsxSolid.execution_graph_step
+@solidFEM.execution_graph_step
 def execution_graph(self: Any, ctx: Context) -> tuple[StepBuilder, Operations]:
     """The time loop: start step -> solve (T, then D; wrapped by a coupling loop) -> write ->
     the postProcess tables; the optional models place their operations themselves."""
@@ -306,13 +305,13 @@ def execution_graph(self: Any, ctx: Context) -> tuple[StepBuilder, Operations]:
     return builder, model_ops
 
 
-@fenicsxSolid.operation(schedule=Schedule(first=True))
+@solidFEM.operation(schedule=Schedule(first=True))
 def start_step(self: Any, ctx: Context) -> None:
     """Make the current state the old time; ``first``: once per time step in a coupling loop."""
     ctx.models["solid"].start_step()
 
 
-@fenicsxSolid.operation(depends_on=["start_step"])
+@solidFEM.operation(depends_on=["start_step"])
 def solve_solid(self: Any, ctx: Context) -> None:
     """Solve the temperature, then the displacement, at the end of the current step."""
     ctx.models["solid"].solve(ctx.time.delta_t)
@@ -320,13 +319,17 @@ def solve_solid(self: Any, ctx: Context) -> None:
 
 # no dependency on solve_solid: a coupling loop that wraps solve_solid leaves it outside, so it
 # writes once per time step
-@fenicsxSolid.operation()
+@solidFEM.operation()
 def write_output(self: Any, ctx: Context) -> None:
     if ctx.time.write_time:
         ctx.models["solid"].write(ctx.time.value)
 
 
+#: the former name
+fenicsxSolid = solidFEM
+
+
 def run(region: Optional[str] = None) -> Context:
-    """Run a fenicsxSolid case (or one region of it) in the working directory with the
+    """Run a solidFEM case (or one region of it) in the working directory with the
     framework time loop of ``system/controlDict.yaml``; the final Context."""
-    return fenicsxSolid.instantiate(region=region, mesh_region=region or "region0").run()
+    return solidFEM.instantiate(region=region, mesh_region=region or "region0").run()

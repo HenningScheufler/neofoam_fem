@@ -1,4 +1,4 @@
-"""``solid.yaml`` is a NeoFOAM config of fenicsxSolid: NeoFOAM's MCP case tools list it, give
+"""``solid.yaml`` is a NeoFOAM config of solidFEM: NeoFOAM's MCP case tools list it, give
 its schema (with contact pairs and materials per body) and write it; the solver reads it back."""
 
 from pathlib import Path
@@ -15,7 +15,7 @@ def _solver():  # type: ignore[no-untyped-def]
     plugin.install()
     from neofoam.mcp.registry import resolve_solver
 
-    return resolve_solver("fenicsxSolid")
+    return resolve_solver("solidFEM")
 
 
 def test_mcp_lists_the_solid_case_with_its_schema() -> None:

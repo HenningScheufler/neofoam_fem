@@ -1,5 +1,5 @@
 # The plate of NeoFOAM's flowOverHeatedPlate tutorial (constant/solid/{mesh,thermalProperties}.yaml
-# and 0/solid/T.yaml there) as a neofoam_fem SolidCase for the fenicsxSolid region solver.
+# and 0/solid/T.yaml there) as a neofoam_fem SolidCase for the solidFEM region solver.
 mesh: {type: rectangle, lengths: [1.0, 0.25], origin: [0.0, -0.25], cells: [100, 25], quadrilateral: false}
 material: {k: 100.0, rho: 1.0, cp: 100.0}
 thermal:

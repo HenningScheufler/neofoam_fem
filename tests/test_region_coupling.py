@@ -1,4 +1,4 @@
-"""fenicsxSolid as a region of NeoFOAM's multiRun (NeoFOAM 0.4, pr04/9): coupled to
+"""solidFEM as a region of NeoFOAM's multiRun (NeoFOAM 0.4, pr04/9): coupled to
 NeoFOAM's heatConductionNeoN through a Robin interface (coupledConduction against
 coupledMixed), and to a "fluid" of constant traction through its coupledForce port.
 Needs neofoam (pixi run install-neofoam)."""
@@ -82,7 +82,7 @@ _CONTROL_DICT = (
 
 @pytest.fixture
 def composite_slab(tmp_path: Path) -> Path:
-    """NeoFOAM's coupledBlocks tutorial with the right block replaced by fenicsxSolid and other
+    """NeoFOAM's coupledBlocks tutorial with the right block replaced by solidFEM and other
     conductivities: 335 K on the left, 300 K on the right, so the heat flux Q crosses it."""
     if shutil.which("blockMesh") is None:
         pytest.skip("needs OpenFOAM's blockMesh (OpenFOAM sourced)")
@@ -94,7 +94,7 @@ def composite_slab(tmp_path: Path) -> Path:
             "deltaT": 1.0,
             "writeControl": "timeStep",
             "writeInterval": 8,
-            "participants": {"left": "heatConductionNeoN", "right": "fenicsxSolid"},
+            "participants": {"left": "heatConductionNeoN", "right": "solidFEM"},
         },
     )
     _foam(case / "system/controlDict", "dictionary", _CONTROL_DICT)
@@ -358,7 +358,7 @@ def test_one_way_fsi_cantilever_under_a_coupled_traction(
             "deltaT": 1.0,
             "writeControl": "timeStep",
             "writeInterval": 1,
-            "participants": {"fluid": fluid.name, "solid": "fenicsxSolid"},
+            "participants": {"fluid": fluid.name, "solid": "solidFEM"},
         },
     )
     _write(
@@ -424,7 +424,7 @@ def test_coupled_ports_are_declared_and_the_solver_resolves(tmp_path: Path) -> N
     from neofoam.solver.regions import NearWallTemperature, WallDisplacement, WallTraction
 
     from neofoam_fem.io import SolidCase
-    from neofoam_fem.region import ConductionPort, ForcePort, coupled_ports, fenicsxSolid
+    from neofoam_fem.region import ConductionPort, ForcePort, coupled_ports, solidFEM
     from neofoam_fem.solid import SolidRegion
 
     case = SolidCase.model_validate(
@@ -447,5 +447,5 @@ def test_coupled_ports_are_declared_and_the_solver_resolves(tmp_path: Path) -> N
     assert ConductionPort.__coupled__.receives == (("receive", NearWallTemperature),)
     assert ForcePort.__coupled__.sends == (("send", WallDisplacement),)
     assert ForcePort.__coupled__.receives == (("receive", WallTraction),)
-    assert resolve_solver("fenicsxSolid") is fenicsxSolid
+    assert resolve_solver("solidFEM") is solidFEM
     assert resolve_solver("heatConductionNeoN").name == "heatConductionNeoN"

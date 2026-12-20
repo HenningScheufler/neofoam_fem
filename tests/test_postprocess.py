@@ -1,4 +1,4 @@
-"""NeoFOAM's in-situ tables (``system/postProcess.yaml``) on a fenicsxSolid region.
+"""NeoFOAM's in-situ tables (``system/postProcess.yaml``) on a solidFEM region.
 
 A cantilever 1 x 0.1 x 0.1 m, clamped at ``xmin``, with a 10 N shear load on ``xmax``: the
 reaction of the clamp balances the load exactly, the traction integrated over the loaded end

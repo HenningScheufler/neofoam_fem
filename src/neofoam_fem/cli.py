@@ -2,13 +2,13 @@
 
     neofoam-fem solve case.yaml --out results/       # SolidCase YAML -> SolidResult JSON
     neofoam-fem schema > solid.schema.json           # JSON schema of solid.yaml
-    neofoam-fem region -case DIR [-region R]          # fenicsxSolid with NeoFOAM's loop
-    neofoam-fem multirun -case DIR                    # NeoFOAM multiRun + fenicsxSolid
+    neofoam-fem region -case DIR [-region R]          # solidFEM with NeoFOAM's loop
+    neofoam-fem multirun -case DIR                    # NeoFOAM multiRun + solidFEM
     neofoam-fem step-to-msh plate.step plate.msh --size 2 --scale 1e-3 \\
         --patch top:-inf,inf,-inf,inf,7.9,inf               # surfaces by centre bounding box
 
 ``region``/``multirun`` need neofoam (``pixi run install-neofoam``); with NeoFOAM's
-``feat/plugin-entry-points`` they are also ``neofoam solver fenicsxSolid`` /
+``feat/plugin-entry-points`` they are also ``neofoam solver solidFEM`` /
 ``neofoam solver multiRunMechanics``.
 """
 
@@ -54,8 +54,8 @@ def main(argv: list[str] | None = None) -> None:
     solve.add_argument("case", help="the case YAML (a neofoam_fem.io.SolidCase)")
     solve.add_argument("--out", help="directory for the ADIOS2/VTX results (T, u, von Mises)")
     commands.add_parser("schema", help="print the JSON schema of the solid case")
-    commands.add_parser("region", help="run fenicsxSolid with NeoFOAM's time loop", add_help=False)
-    commands.add_parser("multirun", help="run NeoFOAM multiRun with fenicsxSolid", add_help=False)
+    commands.add_parser("region", help="run solidFEM with NeoFOAM's time loop", add_help=False)
+    commands.add_parser("multirun", help="run NeoFOAM multiRun with solidFEM", add_help=False)
     step = commands.add_parser("step-to-msh", help="mesh a STEP solid with gmsh")
     step.add_argument("step")
     step.add_argument("msh")
