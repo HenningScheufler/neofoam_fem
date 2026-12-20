@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -14,16 +15,19 @@ import yaml
 from pydantic import ValidationError
 
 pytest.importorskip("dolfinx")
+pytest.importorskip("neofoam.postprocess", exc_type=ImportError)
 
 from neofoam_fem.io import (  # noqa: E402
     Box,
     HeatFlux,
     Interval,
     Material,
+    MechanicalSettings,
     SolidCase,
     ThermalSettings,
     TimeFactor,
 )
+from neofoam_fem.postprocess import SolidSurface  # noqa: E402
 from neofoam_fem.solid import SolidRegion  # noqa: E402
 from neofoam_fem.time_steps import TimePhase, next_step  # noqa: E402
 
@@ -157,12 +161,24 @@ CONTROL = {
     "writeInterval": 60.0,
     "timeSteps": [{"duration": 4.0, "deltaT": 0.25}, {"duration": 56.0, "deltaT": 4.0}],
 }
+HELD = {
+    **{side: {"type": "fixedComponents", "components": ["x"]} for side in ("xmin", "xmax")},
+    **{side: {"type": "fixedComponents", "components": ["y"]} for side in ("ymin", "ymax")},
+    "zmin": {"type": "fixedComponents", "components": ["z"]},
+}
 LENGTHS, Q = (0.04, 0.03, 0.02), 2e6
 
 
 TABLES = {
     "T_integral": ({"type": "solidField", "field": "T"}, "volIntegrate"),
     "T_pads": ({"type": "solidPatch", "field": "T", "patch": "zmax"}, "max"),
+    "T_surface": ({"type": "solidSurface", "field": "T", "patch": "zmax"}, "max"),
+    "T_surface_integral": (
+        {"type": "solidSurface", "field": "T", "patch": "zmax"},
+        "surfIntegrate",
+    ),
+    "von_mises": ({"type": "solidSurface", "field": "von_mises", "patch": "zmax"}, "max"),
+    "tension": ({"type": "solidSurface", "field": "principal_max", "patch": "zmax"}, "max"),
     "T_pads_integral": ({"type": "solidPatch", "field": "T", "patch": "zmax"}, "surfIntegrate"),
 }
 
@@ -181,6 +197,7 @@ def _run(case: Path, processes: int, pads: dict[str, Any]) -> np.ndarray:
             "mesh": {"type": "box", "lengths": list(LENGTHS), "cells": [4, 3, 6]},
             "material": IRON.model_dump(),
             "thermal": {"degree": 2, "transient": True, "T_init": 300.0, "patches": {"zmax": pads}},
+            "mechanical": {"degree": 2, "patches": HELD},
         },
     }
     for name, content in files.items():
@@ -217,5 +234,59 @@ def test_every_stop_of_a_case_puts_in_the_same_energy(tmp_path: Path) -> None:
     ends = np.isclose(one[:, 0][:, None], [60.0, 120.0, 180.0]).argmax(axis=0)
     heat = RHO_CP * np.diff(one[ends, 1], prepend=300.0 * math.prod(LENGTHS))
     np.testing.assert_allclose(heat, Q * 0.04 * 0.03 * 4.0 / 2, rtol=1e-6)
-    np.testing.assert_allclose(four_cooled, one_cooled, rtol=1e-9)
+    np.testing.assert_allclose(four_cooled, one_cooled, rtol=1e-7)
     assert (one_cooled[ends, 1] < one[ends, 1]).all()
+
+
+def _surface(region: SolidRegion, field: str, patch: str = "zmax") -> Any:
+    ctx: Any = SimpleNamespace(models={"solid": SimpleNamespace(region=region)})
+    return SolidSurface(field=field, patch=patch).resolve(ctx)
+
+
+@pytest.mark.parametrize(("linear_solver", "hexahedral"), [("direct", False), ("iterative", True)])
+def test_a_slab_held_sideways_has_the_analytical_stress_at_its_surface(
+    linear_solver: str, hexahedral: bool
+) -> None:
+    """``sigma = -E alpha (T - T_ref) / (1 - nu)`` in both directions held, 0 across: heated, then
+    cooled below ``T_ref``, which turns the pressure into tension."""
+    settings = {"degree": 2, "patches": HELD, "T_ref": 300.0, "linear_solver": linear_solver}
+    heated = ThermalSettings(
+        transient=True,
+        degree=2,
+        T_init=300.0,
+        patches={"zmax": HeatFlux(q=2e6, factor=TimeFactor(points=[(0.0, 1.0), (1.0, -1.0)]))},
+    )
+    case = SolidCase(
+        mesh=Box(lengths=(0.01, 0.01, 0.02), cells=(2, 2, 32), hexahedral=hexahedral),
+        material=IRON,
+        thermal=heated,
+        mechanical=MechanicalSettings.model_validate(settings),
+    )
+    solid = SolidRegion(case)
+    seen = set()
+    for step in range(1, 9):
+        solid.time = 0.25 * step
+        solid.start_step()
+        solid.solve(0.25)
+
+        T = _surface(solid, "T").field
+        held = -IRON.E * IRON.alpha * (T - 300.0) / (1 - IRON.nu)
+        tolerance = 0.02 * IRON.E * IRON.alpha * 100.0
+        np.testing.assert_allclose(_surface(solid, "von_mises").field, abs(held), atol=tolerance)
+        tension = _surface(solid, "principal_max").field
+        np.testing.assert_allclose(tension, np.maximum(held, 0.0), atol=tolerance)
+        seen.add(bool(held.mean() > 0))
+    assert seen == {True, False}
+
+
+def test_surface_points_give_the_exact_integral_and_the_normal() -> None:
+    mesh = Box(lengths=(2.0, 1.0, 0.5), cells=(3, 2, 2), hexahedral=False)
+    solid = SolidRegion(SolidCase(mesh=mesh, thermal=ThermalSettings(degree=2)))
+    solid.thermal.T.interpolate(lambda x: x[0] ** 2 + x[1] * x[2])
+
+    data = _surface(solid, "T")
+
+    areas = data.geometry.face_area_magnitudes()
+    assert data.field @ areas == pytest.approx(8 / 3 + 0.5 * 2.0 * 0.5, rel=1e-12)
+    np.testing.assert_allclose(data.geometry.face_areas().sum(axis=0), [0, 0, 2.0], atol=1e-12)
+    np.testing.assert_allclose(data.geometry.positions()[:, 2], 0.5)

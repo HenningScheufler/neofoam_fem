@@ -10,7 +10,7 @@ models with units and limits, a GEMSEO discipline wrapper.
 ```bash
 pixi install
 pixi run install-neofoam   # clones NeoFOAM simplify-mp/9-precice-fsi into ext/NeoFOAM-simplify-mp, builds it into build/neofoam-simplify-mp
-pixi run test              # 134 tests
+pixi run test              # 138 tests
 pixi run cold-plate        # examples/cold_plate_solid, every step under a 6 GB memory cap
 ```
 
@@ -92,6 +92,7 @@ oversubscribed the cores in coupled runs: 2 min 21 s vs 44 s).
 | transient sine mode | `exp(-t/tau)` | 3.1e-4 relative |
 | slab under a constant flux | Carslaw and Jaeger, series | < 2e-3 relative |
 | flux falling to zero and repeating, steps 0.25 s / 4 s | heat put in per stop | 1e-6 relative, on 1 and 4 processes |
+| heated slab held sideways, stress at the surface (`solidSurface`) | `-E alpha (T - T_ref) / (1 - nu)` | 1.3 MPa of 270 MPa, falls with the square of the cell size |
 | free thermal expansion (3D) | `u = alpha dT x`, sigma = 0 | 1e-12 m, vm < 1e-6 E alpha dT |
 | axially restrained bar (3D; 2D plane stress/strain) | `sigma = -E alpha dT` (`/(1-nu)` plane strain) | 1e-9 relative |
 | cantilever, tip load (3D Q2 hex) | Euler-Bernoulli `PL^3/3EI` | -0.37 % |
