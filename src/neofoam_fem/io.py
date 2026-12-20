@@ -54,6 +54,7 @@ __all__ = [
     "StressNorm",
     "ThermalBC",
     "ThermalSettings",
+    "TimeFactor",
     "Traction",
     "Var",
     "Vec",
@@ -163,9 +164,56 @@ class FixedTemperature(Io):
     T: float = Var(293.15, 0.0, 5000.0, "K", "wall temperature")
 
 
+class TimeFactor(Io):
+    """A factor over time: linear between ``points`` ``[time in s, factor]``, constant before the
+    first and after the last. Two points at the same time are a jump. With a ``period`` it
+    repeats; the points are then those of one period, which starts at time 0."""
+
+    points: list[tuple[float, float]] = Field(min_length=1)
+    period: Optional[float] = Field(None, gt=0.0, description="time until it repeats [s]")
+
+    @model_validator(mode="after")
+    def _check_times(self) -> "TimeFactor":
+        times = [time for time, _ in self.points]
+        if times != sorted(times):
+            raise ValueError("the times of the points must not decrease")
+        if self.period is not None and not 0.0 <= times[0] <= times[-1] <= self.period:
+            raise ValueError("the points must lie within one period, from 0 to period")
+        return self
+
+    def mean(self, start: float, end: float) -> float:
+        """The exact mean over the time from ``start`` to ``end``."""
+        return (self._integral(end) - self._integral(start)) / (end - start)
+
+    def _integral(self, time: float) -> float:
+        if self.period is None:
+            return self._integral_once(time)
+        periods, rest = divmod(time, self.period)
+        start = self._integral_once(0.0)
+        one = self._integral_once(self.period) - start
+        return periods * one + self._integral_once(rest) - start
+
+    def _integral_once(self, time: float) -> float:
+        """From the first point to ``time``."""
+        (first, before), (last, after) = self.points[0], self.points[-1]
+        total = min(time - first, 0.0) * before + max(time - last, 0.0) * after
+        for (t0, f0), (t1, f1) in zip(self.points, self.points[1:]):
+            if t0 < t1 and t0 < time:
+                width = min(time, t1) - t0
+                total += width * (f0 + 0.5 * (f1 - f0) * width / (t1 - t0))
+        return total
+
+
 class HeatFlux(Io):
+    """``q factor(t) + h (T_inf - T)`` into the solid: a heat flux, optionally over time, on a
+    surface that convection may cool at the same time. A time step takes the exact mean of
+    ``q factor(t)`` over the step, so the heat put in is right for any step."""
+
     type: Literal["heatFlux"] = "heatFlux"
     q: float = Var(0.0, -1e9, 1e9, "W/m^2", "heat flux into the solid")
+    factor: Optional[TimeFactor] = Field(None, description="of q over time (default: 1)")
+    h: float = Var(0.0, 0.0, 1e8, "W/(m^2 K)", "heat transfer coefficient (0: no convection)")
+    T_inf: float = Var(293.15, 0.0, 5000.0, "K", "ambient (fluid) temperature")
 
 
 class Convection(Io):
@@ -307,6 +355,13 @@ class ThermalSettings(Io):
     end_time: float = Var(1.0, 0.0, 1e9, "s", "end time of a standalone transient run")
     dt: float = Var(1.0, 1e-9, 1e9, "s", "time step of a standalone transient run")
     degree: int = Field(1, ge=1, le=3)
+
+    @model_validator(mode="after")
+    def _check_transient(self) -> "ThermalSettings":
+        for name, bc in self.patches.items():
+            if isinstance(bc, HeatFlux) and bc.factor is not None and not self.transient:
+                raise ValueError(f"patch {name!r}: a factor over time needs transient: true")
+        return self
 
 
 class Contact(Io):

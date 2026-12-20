@@ -29,7 +29,8 @@ class SolidModel:
     def start_step(self) -> None:
         self.region.start_step()
 
-    def solve(self, dt: float) -> None:
+    def solve(self, dt: float, time: float) -> None:
+        self.region.time = time
         self.region.solve(dt)
 
     def write(self, time: float) -> None:

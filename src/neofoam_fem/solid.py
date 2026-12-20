@@ -12,7 +12,8 @@ iteration (it re-solves from the same old state, so it may repeat), and the coup
 Thermal problem (``T`` Lagrange of ``degree``; backward Euler or steady)::
 
     rho cp (T - T_old)/dt - div(k grad T) = Q
-    fixedTemperature: T = T_w;  heatFlux: k dT/dn = q;  convection: k dT/dn = h (T_inf - T)
+    fixedTemperature: T = T_w;  convection: k dT/dn = h (T_inf - T)
+    heatFlux: k dT/dn = q(t) + h (T_inf - T)
     coupledConduction: k dT/dn = h_p (T_sink_p - T)       (per-vertex h_p, T_sink_p)
 
 Mechanical problem (``u`` vector Lagrange of ``degree``; small strain)::
@@ -249,6 +250,7 @@ class ThermalProblem:
         L = fem.Constant(msh, settings.source) * v * dx + rho_cp / self._dt * self.T_old * v * dx
         bcs = []
         self._flux_forms: dict[str, Any] = {}
+        self._flux_over_time: list[tuple[fem.Constant, HeatFlux]] = []
         for name, bc in settings.patches.items():
             tag = region.mesh.tag(name)
             facets = region.mesh.facets(name)
@@ -259,8 +261,13 @@ class ThermalProblem:
                 self._flux_forms[name] = k * ufl.dot(ufl.grad(self.T), n) * ds(tag)
             elif isinstance(bc, HeatFlux):
                 q = fem.Constant(msh, bc.q)
-                L += q * v * ds(tag)
-                self._flux_forms[name] = q * ds(tag)
+                if bc.factor is not None:
+                    self._flux_over_time.append((q, bc))
+                h, T_inf = fem.Constant(msh, bc.h), fem.Constant(msh, bc.T_inf)
+                if bc.h > 0.0:
+                    a += h * T * v * ds(tag)
+                L += (q + h * T_inf) * v * ds(tag)
+                self._flux_forms[name] = (q + h * (T_inf - self.T)) * ds(tag)
             elif isinstance(bc, Convection):
                 h, T_inf = fem.Constant(msh, bc.h), fem.Constant(msh, bc.T_inf)
                 a += h * T * v * ds(tag)
@@ -288,13 +295,20 @@ class ThermalProblem:
         self.T_old.x.array[:] = self.T.x.array
 
     def solve(self, dt: Optional[float] = None) -> None:
-        """One backward-Euler step of ``dt`` past the old time (steady: ``dt`` unused)."""
-        self._dt.value = dt if dt is not None else self.settings.dt
+        """One backward-Euler step of ``dt`` past the old time, to the region's ``time``
+        (steady: ``dt`` unused)."""
+        dt = dt if dt is not None else self.settings.dt
+        self._dt.value = dt
+        time = self.region.time
+        for q, bc in self._flux_over_time:
+            assert bc.factor is not None
+            q.value = bc.q * bc.factor.mean(time - dt, time)
         self._problem.solve()
         self.T.x.scatter_forward()
 
     def heat_flow(self, patch: str) -> float:
-        """Heat flow into the solid through ``patch`` [W] (0 for an adiabatic patch)."""
+        """Heat flow into the solid through ``patch`` [W] (0 for an adiabatic patch), in a
+        transient run its mean over the last step."""
         form = self._flux_forms.get(patch)
         if form is None:
             return 0.0
@@ -717,6 +731,7 @@ class SolidRegion:
         self.dx = ufl.Measure("dx", domain=msh)
         self.thermal = ThermalProblem(self) if case.thermal else None
         self.mechanical = MechanicalProblem(self) if case.mechanical else None
+        #: the time at the end of the step that :meth:`solve` solves, set by its caller
         self.time = 0.0
 
     def case_path(self, path: Path) -> Path:

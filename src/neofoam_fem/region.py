@@ -73,6 +73,7 @@ from neofoam_fem import (
 from neofoam_fem.io import CoupledConduction, CoupledForce, SolidCase
 from neofoam_fem.models import fenicsxSolidModel
 from neofoam_fem.solid_model import SolidModel
+from neofoam_fem.time_steps import TimePhase, next_step
 
 __all__ = [
     "ControlDictConfig",
@@ -89,7 +90,10 @@ CASE_FILE = "solid.yaml"
 @IOStrategy(YAML("system/controlDict.yaml"))
 class ControlDictConfig(TimeControlConfig):
     """``system/controlDict.yaml``: the case's time control (a multiRun case's
-    ``participants`` are ignored)."""
+    ``participants`` are ignored). ``timeSteps`` gives different steps to the phases of a run
+    (:mod:`neofoam_fem.time_steps`); ``deltaT`` is then not used."""
+
+    timeSteps: list[TimePhase] = []
 
 
 @IOStrategy(YAML(f"constant/{CASE_FILE}"))
@@ -283,6 +287,20 @@ def initialize(self: Any) -> Context:
     return ctx
 
 
+class TimeLoopPredicate:
+    """Whether the run goes on, with the next step already that of its phase (``timeSteps``):
+    the solution loop compares what is left of the run with the step."""
+
+    def __call__(self, ctx: Context) -> bool:
+        loop = ctx.models["solution_loop"]
+        phases = ctx.models["solutionLoop"].config.timeSteps
+        if phases:
+            now = loop.state
+            step = next_step(phases, now.value - now.start_time, now.end_time - now.start_time)
+            loop.set_delta_t(step, adjust=False)
+        return SolutionLoopPredicate()(ctx)
+
+
 @fenicsxSolid.execution_graph_step
 def execution_graph(self: Any, ctx: Context) -> tuple[StepBuilder, Operations]:
     """The time loop: start step -> solve (T, then D; wrapped by a coupling loop) -> write ->
@@ -291,7 +309,7 @@ def execution_graph(self: Any, ctx: Context) -> tuple[StepBuilder, Operations]:
     post_ops = Operations(core_model(self.state, "postProcess").operations)
     builder = StepBuilder()
     time_loop_op = Operation(
-        func=IterativeOp(SolutionLoopPredicate()),
+        func=IterativeOp(TimeLoopPredicate()),
         metadata=OperationMetadata(op_name="time_loop"),
     )
     with builder.loop(time_loop_op) as time_builder:
@@ -318,7 +336,7 @@ def start_step(self: Any, ctx: Context) -> None:
 @fenicsxSolid.operation(depends_on=["start_step"])
 def solve_solid(self: Any, ctx: Context) -> None:
     """Solve the temperature, then the displacement, at the end of the current step."""
-    ctx.models["solid"].solve(ctx.time.delta_t)
+    ctx.models["solid"].solve(ctx.time.delta_t, ctx.time.value)
 
 
 # no dependency on solve_solid: a coupling loop that wraps solve_solid leaves it outside, so it
