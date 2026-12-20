@@ -1,0 +1,94 @@
+"""``models.solid`` of a ``fenicsxSolid`` region: the solid and its VTKHDF output.
+
+In a module of its own, so an optional model can name the type of what it gets injected::
+
+    def step(ctx: Context, solid: Model[SolidModel]) -> None: ...
+"""
+
+from pathlib import Path
+from typing import Any, Optional
+
+import numpy as np
+
+from neofoam_fem.io import SolidCase
+
+__all__ = ["SolidModel"]
+
+
+class SolidModel:
+    """``models.solid``: the :class:`~neofoam_fem.solid.SolidRegion` and its output."""
+
+    def __init__(self, case: SolidCase, case_dir: Path, region: Optional[str]) -> None:
+        from neofoam_fem.solid import SolidRegion  # dolfinx only here
+
+        self.region = SolidRegion(case, case_dir=case_dir)
+        #: the folder of the region's results
+        self.results = case_dir / "results" / (region or "")
+        self._writer: Optional[_VtkHdfOutput] = None
+
+    def start_step(self) -> None:
+        self.region.start_step()
+
+    def solve(self, dt: float) -> None:
+        self.region.solve(dt)
+
+    def write(self, time: float) -> None:
+        if self._writer is None:
+            self._writer = _VtkHdfOutput(self.region, self.results / "solid.vtkhdf")
+        self._writer.write(time)
+
+
+class _VtkHdfOutput:
+    """``T``, ``D`` (components and magnitude) on P1 and the von Mises stress per cell, with
+    NeoN's VTKHDF writer (one mesh, appended steps)."""
+
+    # dolfinx tensor-product vertex order -> VTK order
+    _PERMUTATION = {4: [0, 1, 3, 2], 8: [0, 1, 3, 2, 4, 5, 7, 6]}
+
+    def __init__(self, region: Any, path: Path) -> None:
+        from dolfinx import fem
+        from neon.vtkhdf import UnstructuredMesh, VtkHdfWriter
+
+        msh = region.mesh.mesh
+        self.region = region
+        self._V = fem.functionspace(msh, ("Lagrange", 1))
+        cells = self._V.dofmap.list
+        n = cells.shape[1]
+        # VTK cell types: triangle 5, quad 9, tetra 10, hexahedron 12
+        types = {(2, 3): 5, (2, 4): 9, (3, 4): 10, (3, 8): 12}
+        cell_type = types[(msh.topology.dim, n)]
+        if not (msh.topology.dim == 3 and n == 4) and n in self._PERMUTATION:
+            cells = cells[:, self._PERMUTATION[n]]
+        points = np.zeros((len(self._V.tabulate_dof_coordinates()), 3))
+        points[:, : msh.geometry.dim] = self._V.tabulate_dof_coordinates()[:, : msh.geometry.dim]
+        n_cells, n_vertices = cells.shape
+        mesh = UnstructuredMesh(
+            points,
+            connectivity=cells.ravel(),
+            offsets=np.arange(0, n_cells * n_vertices + 1, n_vertices),
+            cell_types=np.full(n_cells, cell_type, dtype=np.uint8),
+        )
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self._file = VtkHdfWriter(path, mesh)
+        self._scalar = fem.Function(self._V)
+        if region.mechanical is not None:
+            gdim = msh.geometry.dim
+            self._vector = fem.Function(fem.functionspace(msh, ("Lagrange", 1, (gdim,))))
+            self._dg0 = fem.Function(fem.functionspace(msh, ("DG", 0)))
+
+    def write(self, time: float) -> None:
+        point_data: dict[str, np.ndarray] = {}
+        cell_data: dict[str, np.ndarray] = {}
+        if self.region.thermal is not None:
+            self._scalar.interpolate(self.region.thermal.T)
+            point_data["T"] = self._scalar.x.array.copy()
+        if self.region.mechanical is not None:
+            mech = self.region.mechanical
+            self._vector.interpolate(mech.u)
+            D = self._vector.x.array.reshape(-1, mech.gdim)
+            for i, c in enumerate("xyz"[: mech.gdim]):
+                point_data[f"D_{c}"] = D[:, i].copy()
+            point_data["D_mag"] = np.linalg.norm(D, axis=1)
+            self._dg0.interpolate(mech.von_mises())
+            cell_data["von_mises"] = self._dg0.x.array.copy()
+        self._file.write(time, point_data=point_data, cell_data=cell_data)

@@ -15,6 +15,8 @@ module is imported (the ``neofoam.plugins`` entry point does)::
         pipeline: [{type: max}]
       - name: reaction_top
         source: {type: solidReaction, patch: bell_top}
+      - name: peak_stress
+        source: {type: solidObjective, objective: peak_stress}
       - name: contact_force
         source: {type: solidContact, quantity: force}
 
@@ -38,7 +40,7 @@ from neofoam.postprocess.node import (
     Source,
 )
 
-__all__ = ["SolidContact", "SolidField", "SolidPatch", "SolidReaction"]
+__all__ = ["SolidContact", "SolidField", "SolidObjective", "SolidPatch", "SolidReaction"]
 
 #: The cell fields a solid table can read.
 CellField = Literal["T", "D", "von_mises"]
@@ -276,3 +278,22 @@ class SolidContact(Source):
             for state in solver.pair_states()
         ]
         return AggregatedDataSet(name=f"contact_{self.quantity}", values=rows)
+
+
+@Source.register
+class SolidObjective(Source):
+    """The value of a named entry of ``adjoint.yaml``, for the solution of this time step::
+
+    {type: solidObjective, objective: peak_stress}
+    """
+
+    self_aggregating = True
+    type: Literal["solidObjective"] = "solidObjective"
+    objective: str
+
+    def resolve(self, ctx: Context) -> AggregatedDataSet:
+        gradients = ctx.models.get("gradients")
+        if gradients is None:
+            raise ValueError("postProcess: solidObjective needs system/<region>/adjoint.yaml")
+        value = gradients.value(self.objective)
+        return AggregatedDataSet(name=self.objective, values=[AggregatedData(value=value)])

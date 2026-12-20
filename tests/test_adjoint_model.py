@@ -31,7 +31,10 @@ SOLID = {
         },
     },
 }
-ADJOINT = {"patch": "ymax", "power": 20.0}
+THERMAL = {"patches": {"xmin": {"type": "fixedTemperature"}}}
+STRESS = {"name": "peak", "type": "stress_norm", "patch": "ymax", "power": 20.0}
+ADJOINT = {"gradients": [STRESS]}
+FILE = "results/gradients/peak.npz"
 
 
 def _case(root: Path, adjoint: Any = None, solid: Any = None, region: str = "") -> Path:
@@ -48,9 +51,9 @@ def _case(root: Path, adjoint: Any = None, solid: Any = None, region: str = "") 
     return root
 
 
-def _gradient(case: Path, region: str = "") -> tuple[float, np.ndarray]:
-    with np.load(case / "results" / region / "shape_gradient.npz") as solved:
-        return float(solved["value"]), solved["gradient"]
+def _gradient(case: Path, region: str = "", name: str = "peak") -> tuple[float, np.ndarray]:
+    with np.load(case / "results" / region / "gradients" / f"{name}.npz") as solved:
+        return float(solved["value"]), solved["nodes"]
 
 
 def test_without_its_file_there_is_no_adjoint(
@@ -60,9 +63,9 @@ def test_without_its_file_there_is_no_adjoint(
 
     ctx = run_solver()
 
-    assert not {"adjoint", "shape_gradient"} & set(ctx.models)
+    assert not {"adjoint", "gradients"} & set(ctx.models)
     assert (tmp_path / "results/solid.vtkhdf").is_file()
-    assert not (tmp_path / "results/shape_gradient.npz").exists()
+    assert not (tmp_path / FILE).exists()
 
 
 def test_its_file_alone_switches_the_adjoint_on(
@@ -78,7 +81,7 @@ def test_its_file_alone_switches_the_adjoint_on(
 
     region = SolidRegion(load_case(tmp_path))
     region.solve()
-    value, gradient = stress_norm_gradient(region.mechanical, StressNorm(**ADJOINT))
+    value, gradient = stress_norm_gradient(region.mechanical, StressNorm(patch="ymax", power=20.0))
     written_value, written_gradient = _gradient(tmp_path)
     assert written_value == pytest.approx(value, rel=1e-12)
     np.testing.assert_allclose(written_gradient, gradient, atol=1e-9 * np.abs(gradient).max())
@@ -89,12 +92,69 @@ def test_every_entry_of_the_file_reaches_the_adjoint(
     change: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     values = []
-    for name, adjoint in {"before": ADJOINT, "after": ADJOINT | change}.items():
+    for name, adjoint in {"before": ADJOINT, "after": {"gradients": [STRESS | change]}}.items():
         monkeypatch.chdir(_case(tmp_path / name, adjoint))
         run_solver()
         values.append(_gradient(tmp_path / name)[0])
 
     assert values[0] != pytest.approx(values[1], rel=1e-3)
+
+
+def test_an_empty_list_switches_the_adjoint_off(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Also for a case the adjoint does not support: NeoFOAM's MCP cannot delete the file."""
+    monkeypatch.chdir(_case(tmp_path, {"gradients": []}, SOLID | {"thermal": THERMAL}))
+
+    run_solver()
+
+    assert (tmp_path / "results/solid.vtkhdf").is_file()
+    assert not (tmp_path / "results/gradients").exists()
+
+
+def test_every_entry_writes_a_file_of_its_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    other = STRESS | {"name": "lower_edge", "patch": "ymin"}
+    monkeypatch.chdir(_case(tmp_path, {"gradients": [STRESS, other]}))
+
+    run_solver()
+
+    files = sorted(path.name for path in (tmp_path / "results/gradients").iterdir())
+    assert files == ["lower_edge.npz", "peak.npz"]
+    assert _gradient(tmp_path)[0] != pytest.approx(_gradient(tmp_path, name="lower_edge")[0])
+
+
+def test_the_adjoint_runs_directly_behind_the_solve(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(_case(tmp_path, ADJOINT))
+    runtime = fenicsxSolid.instantiate()
+
+    operations = runtime.resolve_operations(runtime.initialize())
+
+    (loop,) = [op for op in operations if op.name == "time_loop"]
+    order = [op.operation_name for op in loop.sub_operations]
+    solve = order.index("solve_solid")
+    assert order[solve:] == [
+        "solve_solid",
+        "solve_adjoint",
+        "write_output",
+        "post_process",
+    ]
+
+
+def test_a_table_gets_the_value_of_the_same_time_step(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    table = {"name": "stress", "source": {"type": "solidObjective", "objective": "peak"}}
+    monkeypatch.chdir(_case(tmp_path, ADJOINT))
+    (tmp_path / "system/postProcess.yaml").write_text(yaml.safe_dump({"tables": [table]}))
+
+    run_solver()
+
+    last = (tmp_path / "postProcessing/stress.csv").read_text().split()[-1]
+    assert float(last.split(",")[-1]) == pytest.approx(_gradient(tmp_path)[0], rel=1e-6)
 
 
 def test_a_region_reads_its_own_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -112,38 +172,46 @@ def test_another_model_gets_the_adjoint_injected(
     from neofoam.framework.annotations import Model
     from neofoam.framework.dependency_resolver import DependencyResolver
 
-    from neofoam_fem.adjoint import ShapeGradient
+    from neofoam_fem.adjoint import Gradients
 
-    def consumer(shape_gradient: Model[ShapeGradient]) -> None: ...
+    def consumer(gradients: Model[Gradients]) -> None: ...
 
     monkeypatch.chdir(_case(tmp_path, ADJOINT))
 
     arguments = DependencyResolver().resolve_arguments(consumer, run_solver())
 
-    value, _ = arguments["shape_gradient"].compute()
+    value, _ = arguments["gradients"].compute("peak")
     assert value == pytest.approx(_gradient(tmp_path)[0], rel=1e-12)
 
 
 @pytest.mark.parametrize(
-    "adjoint", [{"patch": "ymax", "powr": 20.0}, {"power": 20.0}, {"patch": "ymax", "power": 1.0}]
+    "gradients",
+    [
+        [STRESS | {"powr": 20.0}],
+        [{"name": "peak", "type": "stress_norm", "power": 20.0}],
+        [STRESS | {"power": 1.0}],
+        [STRESS | {"type": "stress"}],
+        [STRESS | {"name": "../peak"}],
+        [STRESS, STRESS | {"patch": "ymin"}],
+    ],
+    ids=["misspelt", "no_patch", "low_power", "unknown_type", "path_as_name", "same_name"],
 )
 def test_a_wrong_file_is_refused(
-    adjoint: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    gradients: list[dict[str, Any]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.chdir(_case(tmp_path, adjoint))
+    monkeypatch.chdir(_case(tmp_path, {"gradients": gradients}))
 
     with pytest.raises(ValidationError):
         fenicsxSolid.instantiate().initialize()
 
 
-THERMAL = {"patches": {"xmin": {"type": "fixedTemperature"}}}
 COUPLED = {"patches": {"xmin": {"type": "fixed"}, "xmax": {"type": "coupledForce"}}}
 
 
 @pytest.mark.parametrize(
     ("adjoint", "solid", "message"),
     [
-        (ADJOINT | {"patch": "nowhere"}, SOLID, "no patch 'nowhere'"),
+        ({"gradients": [STRESS | {"patch": "nowhere"}]}, SOLID, "no patch 'nowhere'"),
         (ADJOINT, SOLID | {"thermal": THERMAL}, "does not support a thermal problem"),
         (ADJOINT, SOLID | {"mechanical": COUPLED}, "does not support a coupled force"),
         (ADJOINT, {"mesh": SOLID["mesh"], "thermal": THERMAL}, "needs a mechanical problem"),

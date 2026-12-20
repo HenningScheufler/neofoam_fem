@@ -22,10 +22,15 @@ from neofoam_fem.io import CoupledForce, StressNorm
 if TYPE_CHECKING:
     from neofoam_fem.solid import MechanicalProblem, SolidRegion
 
-__all__ = ["check", "stress_norm_gradient"]
+__all__ = ["check", "stress_norm", "stress_norm_gradient"]
 
 #: FEniCS would choose the degree by the power, and so use hundreds of points per facet
 _QUADRATURE = {"quadrature_degree": 10}
+
+
+def stress_norm(problem: MechanicalProblem, objective: StressNorm) -> float:
+    """The norm of *objective* for the solved *problem*, without the adjoint solve."""
+    return _stress_norm(problem, objective)[0]
 
 
 def stress_norm_gradient(
@@ -38,6 +43,14 @@ def stress_norm_gradient(
     moves. Serial, static, mechanical problems without contact only (:func:`check`).
     """
     check(problem)
+    value, norm = _stress_norm(problem, objective)
+    adjoint = _adjoint(problem, norm)
+    residual = ufl.action(problem.L - ufl.action(problem.a, problem.u), adjoint)
+    return value, _node_derivative(problem.region, norm + residual)
+
+
+def _stress_norm(problem: MechanicalProblem, objective: StressNorm) -> tuple[float, Any]:
+    """The norm, and a form whose first variation is that of the norm."""
     region = problem.region
     ds = region.ds(region.mesh.tag(objective.patch), metadata=_QUADRATURE)
     stress = problem.stress()
@@ -53,9 +66,7 @@ def stress_norm_gradient(
     scale = value / objective.power
     norm = fem.Constant(region.mesh.mesh, scale / total) * power
     norm -= fem.Constant(region.mesh.mesh, scale / area) * size
-    adjoint = _adjoint(problem, norm)
-    residual = ufl.action(problem.L - ufl.action(problem.a, problem.u), adjoint)
-    return value, _node_derivative(region, norm + residual)
+    return value, norm
 
 
 def check(problem: Optional[MechanicalProblem]) -> None:

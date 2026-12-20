@@ -1,19 +1,24 @@
 # NB: no ``from __future__ import annotations``: NeoFOAM injects by the live annotations.
-"""``adjoint``: the optional model of ``fenicsxSolid`` that writes the shape gradient of a stress.
+"""``adjoint``: the optional model of ``fenicsxSolid`` that writes named objectives' gradients.
 
-The file ``system/<region>/adjoint.yaml`` switches it on; without it the solver does no adjoint
-work. Example::
+The file ``system/<region>/adjoint.yaml`` switches it on; without it, or with an empty list, the
+solver does no adjoint work. Example::
 
-    patch: hole
-    power: 100.0
+    gradients:
+      - {name: peak_stress, type: stress_norm, patch: hole, power: 100.0}
 
-At every write time it solves the adjoint problem (:mod:`neofoam_fem.sensitivity`) and writes
-``results/<region>/shape_gradient.npz`` (``value``, ``gradient``). ``ctx.models["shape_gradient"]``
-is the :class:`ShapeGradient`, for other models to use.
+At every write time, directly behind the solve, it solves one adjoint problem per entry
+(:mod:`neofoam_fem.sensitivity`) and writes ``results/<region>/gradients/<name>.npz``:
+
+* ``value`` -- the objective;
+* ``nodes`` -- its change per metre each mesh node moves, a row per node in the mesh file's order.
+
+``ctx.models["gradients"]`` holds the :class:`Gradients`, for other models to use. The table
+source ``solidObjective`` (:mod:`neofoam_fem.postprocess`) gives the value of an entry.
 """
 
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 from neofoam.framework.annotations import Model
@@ -22,41 +27,76 @@ from neofoam.framework.initialization import InitStep
 from neofoam.framework.initialization import model as init_model
 from neofoam.framework.model import ModelSpec
 from neofoam.io import YAML, BaseConfig, IOStrategy, region_file
+from pydantic import Field, model_validator
 
 from neofoam_fem.io import StressNorm
 from neofoam_fem.models import fenicsxSolidModel
+from neofoam_fem.solid_model import SolidModel
 
-__all__ = ["AdjointConfig", "ShapeGradient", "adjoint"]
+__all__ = ["AdjointConfig", "Gradients", "StressNormEntry", "adjoint"]
 
 CONFIG_FILE = "system/adjoint.yaml"
 
 
+class StressNormEntry(StressNorm):
+    """A named stress norm; ``name`` is also the name of its file."""
+
+    type: Literal["stress_norm"]
+    name: str = Field(pattern=r"^\w[\w.-]*$")
+
+
 @IOStrategy(YAML(CONFIG_FILE))
-class AdjointConfig(StressNorm, BaseConfig):
-    """``system/<region>/adjoint.yaml``: the stress to differentiate by the mesh nodes."""
+class AdjointConfig(BaseConfig):
+    """``system/<region>/adjoint.yaml``: the objectives to differentiate (none: no adjoint)."""
+
+    gradients: list[StressNormEntry]
+
+    @model_validator(mode="after")
+    def _check_names(self) -> "AdjointConfig":
+        names = [entry.name for entry in self.gradients]
+        if repeated := {name for name in names if names.count(name) > 1}:
+            raise ValueError(f"the names of the gradients must be unique: {sorted(repeated)}")
+        return self
 
 
-class ShapeGradient:
-    """The shape gradient of *objective* on the solved *region*.
+class Gradients:
+    """The named objectives of the solved *region* and their gradients.
 
     Raises at once, before the solve, for a patch or a problem it does not support."""
 
-    def __init__(self, region: Any, objective: StressNorm) -> None:
+    def __init__(self, region: Any, entries: list[StressNormEntry]) -> None:
         from neofoam_fem.sensitivity import check  # dolfinx only here
 
-        check(region.mechanical)
-        region.mesh.tag(objective.patch)
+        for entry in entries:
+            check(region.mechanical)
+            region.mesh.tag(entry.patch)
         self._region = region
-        self._objective = objective
+        self._entries = {entry.name: entry for entry in entries}
 
-    def compute(self) -> tuple[float, np.ndarray]:
-        """The stress [Pa] and its change per metre each node moves, for the current solution."""
+    @property
+    def names(self) -> list[str]:
+        return list(self._entries)
+
+    def value(self, name: str) -> float:
+        """The objective for the current solution, without an adjoint solve."""
+        from neofoam_fem.sensitivity import stress_norm
+
+        return stress_norm(self._region.mechanical, self._entry(name))
+
+    def compute(self, name: str) -> tuple[float, np.ndarray]:
+        """The objective and its change per metre each node moves, for the current solution."""
         from neofoam_fem.sensitivity import stress_norm_gradient
 
-        return stress_norm_gradient(self._region.mechanical, self._objective)
+        return stress_norm_gradient(self._region.mechanical, self._entry(name))
+
+    def _entry(self, name: str) -> StressNormEntry:
+        try:
+            return self._entries[name]
+        except KeyError:
+            raise KeyError(f"no gradient {name!r}; adjoint.yaml has {self.names}") from None
 
 
-adjoint = ModelSpec("adjoint").register_with(fenicsxSolidModel).labeled("Shape gradient (adjoint)")
+adjoint = ModelSpec("adjoint").register_with(fenicsxSolidModel).labeled("Gradients (adjoint)")
 adjoint.config(AdjointConfig)
 
 
@@ -75,18 +115,23 @@ def load(case_dir: Path, _instance_id: str, mesh_region: str = "region0") -> Adj
 def build(config: AdjointConfig) -> list[InitStep]:
     return [
         init_model(
-            "shape_gradient",
-            lambda ctx: ShapeGradient(ctx["models.solid"].region, config),
+            "gradients",
+            lambda ctx: Gradients(ctx["models.solid"].region, config.gradients),
             depends_on=["models.solid"],
         )
     ]
 
 
-@adjoint.operation(depends_on=["write_output"])
-def solve_adjoint(ctx: Context, solid: Model[Any], shape_gradient: Model[ShapeGradient]) -> None:
-    """Solve the adjoint problem at a write time and write the gradient."""
+# directly behind the solve, whose factorised stiffness it uses. A coupling loop would pull it
+# in, but ``check`` refuses every problem that can be coupled. The tables name no dependency of
+# their own, so they would move ahead of an operation that only comes before the output
+@adjoint.operation(depends_on=["solve_solid"], before=["write_output", "post_process"])
+def solve_adjoint(ctx: Context, solid: Model[SolidModel], gradients: Model[Gradients]) -> None:
+    """Solve the adjoint problems at a write time and write the gradients."""
     if not ctx.time.write_time:
         return
-    value, gradient = shape_gradient.compute()
-    solid.results.mkdir(parents=True, exist_ok=True)
-    np.savez(solid.results / "shape_gradient.npz", value=value, gradient=gradient)
+    for name in gradients.names:
+        value, nodes = gradients.compute(name)
+        path = solid.results / "gradients" / f"{name}.npz"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        np.savez(path, value=value, nodes=nodes)
