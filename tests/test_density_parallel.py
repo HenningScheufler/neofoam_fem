@@ -177,6 +177,35 @@ def test_the_gradients_match_a_central_difference_on_four_processes(
         assert arrays["density"] @ direction == pytest.approx(difference, rel=1e-4), name
 
 
+@pytest.mark.parametrize("processes", [1, 4])
+@pytest.mark.parametrize("layout", ["flanges", "blocks"])
+def test_the_iterative_solver_converges_on_an_optimised_layout(
+    layout: str, processes: int, tmp_path: Path
+) -> None:
+    """Both layouts stopped CG with an indefinite preconditioner under a Chebyshev smoother."""
+    cells = (24, 12, 6)
+    size = 1 / 12
+    z, y, x = np.meshgrid(*[(np.arange(n) + 0.5) * size for n in cells[::-1]], indexing="ij")
+    values = {
+        "flanges": np.abs(2 * y - 1) ** 6,
+        "blocks": (np.floor(4 * x) + np.floor(4 * y) + np.floor(4 * z)) % 2,
+    }[layout].ravel()
+    box = {"type": "box", "lengths": [n * size for n in cells], "cells": list(cells)}
+    patches = {"xmin": {"type": "fixed"}, "xmax": {"type": "traction", "value": [0.0, -3e4, 0.0]}}
+    options: dict[str, Any] = {"gradients": OBJECTIVES[:1], "patches": patches}
+    options["radius"] = 1.5 * size
+
+    direct, iterative = (
+        _solved(tmp_path / solver, box, n, values, solver=solver, **options)["work"]
+        for solver, n in (("direct", 1), ("iterative", processes))
+    )
+
+    assert iterative["value"] == pytest.approx(float(direct["value"]), rel=1e-7)
+    np.testing.assert_allclose(
+        iterative["density"], direct["density"], atol=1e-6 * np.abs(direct["density"]).max()
+    )
+
+
 def test_an_error_on_one_process_ends_the_run(tmp_path: Path) -> None:
     """Only the first process reads the mesh; the others wait for it."""
     run = _solve(tmp_path, tmp_path / "missing.msh", 4, _values())

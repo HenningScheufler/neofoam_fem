@@ -76,6 +76,13 @@ _AMG = {
     "mg_levels_ksp_type": "chebyshev",
     "mg_levels_pc_type": "jacobi",
 }
+# A density makes the stiffness jump by up to 1e9 between cells. The Chebyshev smoother
+# then fails on many layouts. This one converges; a plain solid keeps the other, 5-12 % faster.
+_AMG_DENSITY = _AMG | {
+    "pc_gamg_threshold": 0.01,
+    "mg_levels_ksp_type": "richardson",
+    "mg_levels_pc_type": "sor",
+}
 _COUNTER = iter(range(1_000_000))
 
 
@@ -497,13 +504,14 @@ class MechanicalProblem:
 
                 self._contact = ContactSolver(self, settings.contact, settings.contact_iterations)
             return
+        amg = _AMG if settings.density is None else _AMG_DENSITY
         self._problem = LinearProblem(
             a,
             L,
             bcs=bcs,
             u=self.u,
             petsc_options_prefix=f"nfm_mechanical_{next(_COUNTER)}_",
-            petsc_options=_AMG if iterative else _LU,
+            petsc_options=amg if iterative else _LU,
         )
         if iterative:
             self._problem.A.setNearNullSpace(_rigid_body_modes(self.V))

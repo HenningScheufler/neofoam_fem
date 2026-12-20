@@ -10,7 +10,7 @@ models with units and limits, a GEMSEO discipline wrapper.
 ```bash
 pixi install
 pixi run install-neofoam   # clones NeoFOAM simplify-mp/9-precice-fsi into ext/NeoFOAM-simplify-mp, builds it into build/neofoam-simplify-mp
-pixi run test              # 112 tests
+pixi run test              # 116 tests
 pixi run cold-plate        # examples/cold_plate_solid, every step under a 6 GB memory cap
 ```
 
