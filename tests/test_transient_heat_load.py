@@ -290,3 +290,16 @@ def test_surface_points_give_the_exact_integral_and_the_normal() -> None:
     assert data.field @ areas == pytest.approx(8 / 3 + 0.5 * 2.0 * 0.5, rel=1e-12)
     np.testing.assert_allclose(data.geometry.face_areas().sum(axis=0), [0, 0, 2.0], atol=1e-12)
     np.testing.assert_allclose(data.geometry.positions()[:, 2], 0.5)
+
+
+def test_a_kept_factorisation_follows_the_time_step_and_the_load() -> None:
+    """Steps of two sizes give what a new region gives that assembles for each of them."""
+    solid = _slab(0.02, 20, HeatFlux(q=2e6, factor=STOP, h=500.0), 0.25, end=1.0)
+    for end, dt in ((0.5, 0.5), (1.0, 0.5), (1.25, 0.25), (1.5, 0.25), (2.0, 0.5)):
+        fresh = _slab(0.02, 20, HeatFlux(q=2e6, factor=STOP, h=500.0), dt, end=1.0)
+        fresh.thermal.T.x.array[:] = solid.thermal.T.x.array
+        for region in (solid, fresh):
+            region.time = end
+            region.start_step()
+            region.solve(dt)
+        np.testing.assert_allclose(solid.thermal.T.x.array, fresh.thermal.T.x.array, rtol=1e-12)
