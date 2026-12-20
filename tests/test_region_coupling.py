@@ -45,7 +45,7 @@ def _run_multi_region(
     (name -> spec) are resolved before the registry."""
     from neofoam.framework.execution_observer import ExecutionObserver, observe
 
-    from neofoam_mechanics.solver import run_multi_region
+    from neofoam_fem.solver import run_multi_region
 
     class Outcomes(ExecutionObserver):
         def __init__(self) -> None:
@@ -423,9 +423,9 @@ def test_coupled_ports_are_declared_and_the_solver_resolves(tmp_path: Path) -> N
     from neofoam.framework.solver.registry import resolve_solver
     from neofoam.solver.regions import NearWallTemperature, WallDisplacement, WallTraction
 
-    from neofoam_mechanics.io import SolidCase
-    from neofoam_mechanics.region import ConductionPort, ForcePort, coupled_ports, fenicsxSolid
-    from neofoam_mechanics.solid import SolidRegion
+    from neofoam_fem.io import SolidCase
+    from neofoam_fem.region import ConductionPort, ForcePort, coupled_ports, fenicsxSolid
+    from neofoam_fem.solid import SolidRegion
 
     case = SolidCase.model_validate(
         {

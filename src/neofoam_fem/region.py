@@ -28,7 +28,7 @@ port's rows are the patch dofs, padded to 3D: they are its face centres (the the
 Case files of a region ``<r>`` (``<r>`` empty for a single-region case)::
 
     system/controlDict.yaml        the case's time control (multiRun: also participants)
-    constant/<r>/solid.yaml        a :class:`neofoam_mechanics.io.SolidCase`
+    constant/<r>/solid.yaml        a :class:`neofoam_fem.io.SolidCase`
 
 Results go to ``results/<r>/solid.vtkhdf`` (T, D, von Mises), through NeoN's ``neon.vtkhdf``.
 
@@ -61,8 +61,8 @@ from neofoam.framework.types import OperationMetadata, Schedule
 from neofoam.io import YAML, IOStrategy
 from neofoam.solver.regions import NearWallTemperature, WallDisplacement, WallTraction
 
-from neofoam_mechanics import _mpi
-from neofoam_mechanics.io import CoupledConduction, CoupledForce, SolidCase
+from neofoam_fem import _mpi
+from neofoam_fem.io import CoupledConduction, CoupledForce, SolidCase
 
 __all__ = ["ControlDictConfig", "coupled_ports", "fenicsxSolid", "load_case", "run"]
 
@@ -173,10 +173,10 @@ class SolidGeometry:
 
 
 class SolidModel:
-    """``models.solid``: the :class:`~neofoam_mechanics.solid.SolidRegion` and its output."""
+    """``models.solid``: the :class:`~neofoam_fem.solid.SolidRegion` and its output."""
 
     def __init__(self, case: SolidCase, case_dir: Path, region: Optional[str]) -> None:
-        from neofoam_mechanics.solid import SolidRegion  # dolfinx only here
+        from neofoam_fem.solid import SolidRegion  # dolfinx only here
 
         self.region = SolidRegion(case, case_dir=case_dir)
         self._results = case_dir / "results" / (region or "") / "solid.vtkhdf"

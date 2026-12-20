@@ -1,11 +1,11 @@
-"""``neofoam_mechanics.io``: Io models with limits and units, the solid case schema."""
+"""``neofoam_fem.io``: Io models with limits and units, the solid case schema."""
 
 import math
 
 import pytest
 from pydantic import ValidationError
 
-from neofoam_mechanics.io import (
+from neofoam_fem.io import (
     Box,
     CoupledConduction,
     CoupledForce,

@@ -1,7 +1,7 @@
 [workspace]
 authors = ["Henning Scheufler <henning.scheufler@web.de>"]
 channels = ["conda-forge"]
-name = "neofoam_mechanics"
+name = "neofoam_fem"
 platforms = ["linux-64"]
 version = "0.1.0"
 

@@ -1,4 +1,4 @@
-# neofoam_mechanics
+# neofoam_fem
 
 FEniCSx (dolfinx 0.10) solid add-on for NeoFOAM: steady/transient heat conduction, linear
 (thermo)elasticity with thermal strain and von Mises stress, as a standalone solver, as a
@@ -23,7 +23,7 @@ pixi run cold-plate        # examples/cold_plate_solid, every step under a 6 GB 
 | `solid` | `SolidRegion`: `ThermalProblem` (Lagrange P_k, backward Euler or steady), `MechanicalProblem` (vector P_k; 3D, plane strain/stress; quasi-static or generalized-alpha dynamics; LU or CG+GAMG with rigid body near-null space), `von_mises()`, coupling views `ThermalInterface`/`MechanicalInterface`, `ResultWriter` (VTX) |
 | `mapping` | `NearestNeighbour` (the stack's mapping), `Projection` (lumped L2 projection of face data onto P1 patch nodes, conservative), `conservative_forces`, `SurfaceMesh` |
 | `region` | `fenicsxSolid`, the NeoFOAM region solver (multiRun), its `@coupled` ports |
-| `plugin`, `solver`, `cli` | entry points, `neofoam-mechanics` CLI |
+| `plugin`, `solver`, `cli` | entry points, `neofoam-fem` CLI |
 | `discipline` | `@solid_case`: a solid case as a GEMSEO discipline (each sample in a fresh process, cached run dirs, peak memory logged) |
 
 ## How it maps to NeoFOAM's coupling framework
@@ -49,12 +49,12 @@ to 3D) its points:
 | `coupledForce` | `WallDisplacement{D}` | `WallTraction{traction}` | a `coupledDisplacement` patch |
 
 **Discovery.** This package declares `fenicsxSolid` in NeoFOAM's `neofoam.region_solvers`
-entry point group (`fenicsxSolid = neofoam_mechanics.region:fenicsxSolid`); NeoFOAM's solver
+entry point group (`fenicsxSolid = neofoam_fem.region:fenicsxSolid`); NeoFOAM's solver
 registry resolves it from there. Run a coupled case with
 
 ```bash
-cd <case> && pixi run --manifest-path <this repo>/pixi.toml python -m neofoam_mechanics.solver
-# or neofoam-mechanics multirun -case <case>
+cd <case> && pixi run --manifest-path <this repo>/pixi.toml python -m neofoam_fem.solver
+# or neofoam-fem multirun -case <case>
 # or neofoam solver multirunmechanics (the neofoam.solvers entry points, lower-cased)
 ```
 

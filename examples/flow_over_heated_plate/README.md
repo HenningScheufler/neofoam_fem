@@ -1,7 +1,7 @@
 # Flow over a heated plate: fenicsxSolid in NeoFOAM's multiRun (CHT)
 
 NeoFOAM's `flowOverHeatedPlate` tutorial (NeoFOAM 0.4, `pr04/9-precice-fsi`; after preCICE's
-flow-over-heated-plate) with the plate as a **neofoam_mechanics `fenicsxSolid` region**
+flow-over-heated-plate) with the plate as a **neofoam_fem `fenicsxSolid` region**
 instead of NeoFOAM's `heatConductionNeoN`:
 
 | | NeoFOAM tutorial | here |

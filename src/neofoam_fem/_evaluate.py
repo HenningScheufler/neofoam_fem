@@ -1,6 +1,6 @@
 """One evaluation of a ``@solid_case`` in a fresh process (``SolidCaseFunction(isolate=True)``):
 
-    python -m neofoam_mechanics._evaluate <source file> <case name> <run dir>
+    python -m neofoam_fem._evaluate <source file> <case name> <run dir>
 
 reads ``<run dir>/inputs.json``, writes ``outputs.json`` (or ``failed``, exit code 3) and
 ``resources.json`` (peak resident memory, CPU time), so memory held by PETSc/dolfinx can never
@@ -26,7 +26,7 @@ def load_case(source: Path, name: str) -> object:
 
 
 def main(argv: list[str]) -> int:
-    from neofoam_mechanics.discipline import CaseFailedError
+    from neofoam_fem.discipline import CaseFailedError
 
     source, name, run_dir = Path(argv[0]), argv[1], Path(argv[2])
     case = load_case(source, name)

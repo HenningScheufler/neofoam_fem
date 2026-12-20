@@ -6,7 +6,7 @@
     NeoFOAM's ``multiRun`` (``fenicsxSolid`` resolvable in ``participants``); returns each
     region's final Context, by region.
 
-The same commands are ``neofoam-mechanics region`` / ``neofoam-mechanics multirun``.
+The same commands are ``neofoam-fem region`` / ``neofoam-fem multirun``.
 """
 
 import importlib
@@ -32,10 +32,10 @@ def _enter_case(argv: list[str]) -> None:
 
 def run(argv: list[str]) -> Any:
     """Run a fenicsxSolid case (``-case``, ``-region``) with NeoFOAM's time loop."""
-    from neofoam_mechanics.region import run as run_region
+    from neofoam_fem.region import run as run_region
 
     _enter_case(argv)
-    print("neofoam_mechanics: solver fenicsxSolid", flush=True)
+    print("neofoam_fem: solver fenicsxSolid", flush=True)
     return run_region(_option(argv, "-region"))
 
 
@@ -46,7 +46,7 @@ def run_multi_region(argv: list[str]) -> Any:
     _enter_case(argv)
     # the package re-exports the spec under the module's name: import the module itself
     multi_run = importlib.import_module("neofoam.solver.multiRun.multiRun")
-    print("neofoam_mechanics: solver multiRunMechanics", flush=True)
+    print("neofoam_fem: solver multiRunMechanics", flush=True)
     return multi_run.run()
 
 

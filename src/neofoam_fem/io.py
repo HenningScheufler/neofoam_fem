@@ -269,7 +269,7 @@ class Box(Io):
 
 class GmshFile(Io):
     """A gmsh ``.msh`` file; patches are its named physical groups of dimension ``gdim - 1``
-    (from FreeCAD: export STEP, then :func:`neofoam_mechanics.mesh.step_to_msh`)."""
+    (from FreeCAD: export STEP, then :func:`neofoam_fem.mesh.step_to_msh`)."""
 
     type: Literal["gmsh"] = "gmsh"
     path: Path

@@ -12,20 +12,20 @@ import pytest
 
 
 def test_entry_points_are_installed() -> None:
-    entry_points = metadata.distribution("neofoam-mechanics").entry_points
+    entry_points = metadata.distribution("neofoam-fem").entry_points
 
     assert {(ep.group, ep.name) for ep in entry_points} == {
-        ("neofoam.plugins", "mechanics"),
+        ("neofoam.plugins", "fem"),
         ("neofoam.solvers", "fenicsxSolid"),
         ("neofoam.solvers", "multiRunMechanics"),
         ("neofoam.region_solvers", "fenicsxSolid"),
-        ("console_scripts", "neofoam-mechanics"),
+        ("console_scripts", "neofoam-fem"),
     }
 
 
 def test_solvers_entry_points_are_run_argv_callables() -> None:
     for ep in metadata.entry_points(group="neofoam.solvers"):
-        if ep.value.startswith("neofoam_mechanics"):
+        if ep.value.startswith("neofoam_fem"):
             assert callable(ep.load())
 
 
@@ -34,8 +34,8 @@ def test_region_solver_entry_point_resolves_through_the_neofoam_registry() -> No
     pytest.importorskip("neofoam.framework.coupling", exc_type=ImportError)
     from neofoam.framework.solver import registry
 
-    from neofoam_mechanics import plugin  # importing it installs the lookup
-    from neofoam_mechanics.region import fenicsxSolid
+    from neofoam_fem import plugin  # importing it installs the lookup
+    from neofoam_fem.region import fenicsxSolid
 
     plugin.install()
     assert registry.resolve_solver("fenicsxSolid") is fenicsxSolid
@@ -69,7 +69,7 @@ def test_cli_solves_a_case_file(tmp_path: Path) -> None:
         "    xmax: {type: fixedTemperature, T: 300.0}\n"
     )
     result = subprocess.run(
-        [sys.executable, "-m", "neofoam_mechanics.cli", "solve", str(case)],
+        [sys.executable, "-m", "neofoam_fem.cli", "solve", str(case)],
         capture_output=True,
         text=True,
         check=True,

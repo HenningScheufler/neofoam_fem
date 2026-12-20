@@ -6,7 +6,7 @@ import pytest
 
 pytest.importorskip("dolfinx")
 
-from neofoam_mechanics.io import (  # noqa: E402
+from neofoam_fem.io import (  # noqa: E402
     Box,
     Fixed,
     FixedComponents,
@@ -18,7 +18,7 @@ from neofoam_mechanics.io import (  # noqa: E402
     ThermalSettings,
     Traction,
 )
-from neofoam_mechanics.solid import SolidRegion  # noqa: E402
+from neofoam_fem.solid import SolidRegion  # noqa: E402
 
 AL = Material()  # E = 68.9 GPa, nu = 0.33, alpha = 23.6e-6 1/K
 T_REF, DT = 293.15, 100.0

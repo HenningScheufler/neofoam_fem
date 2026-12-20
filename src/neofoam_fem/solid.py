@@ -4,7 +4,7 @@
     solid = SolidRegion(case)
     result = solid.run()             # steady (or a standalone transient run) -> SolidResult
 
-A coupled run (NeoFOAM's ``multiRun`` via :mod:`neofoam_mechanics.region`) drives the same
+A coupled run (NeoFOAM's ``multiRun`` via :mod:`neofoam_fem.region`) drives the same
 object step by step: ``start_step()`` once per time step, ``solve(dt)`` once per coupling
 iteration (it re-solves from the same old state, so it may repeat), and the coupling views
 ``thermal_interface(patch)`` / ``mechanical_interface(patch)``.
@@ -37,7 +37,7 @@ from dolfinx import mesh as dmesh
 from dolfinx.fem.petsc import LinearProblem
 from mpi4py import MPI
 
-from neofoam_mechanics.io import (
+from neofoam_fem.io import (
     Convection,
     CoupledConduction,
     CoupledForce,
@@ -51,8 +51,8 @@ from neofoam_mechanics.io import (
     SolidResult,
     Traction,
 )
-from neofoam_mechanics.mapping import SurfaceMesh
-from neofoam_mechanics.mesh import SolidMesh, create_mesh
+from neofoam_fem.mapping import SurfaceMesh
+from neofoam_fem.mesh import SolidMesh, create_mesh
 
 __all__ = [
     "MechanicalInterface",
@@ -185,7 +185,7 @@ def _patch_surface(
     V: fem.FunctionSpace, mesh: SolidMesh, patch: str, dofs: np.ndarray, degree: int
 ) -> SurfaceMesh:
     """The patch as a surface mesh over its interface dofs (P1 only): the target of a
-    :class:`~neofoam_mechanics.mapping.Projection`."""
+    :class:`~neofoam_fem.mapping.Projection`."""
     if degree != 1:
         raise ValueError("a patch surface needs degree 1 (vertex dofs)")
     position = {int(d): i for i, d in enumerate(dofs)}

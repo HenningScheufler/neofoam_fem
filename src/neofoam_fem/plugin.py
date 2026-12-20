@@ -1,5 +1,5 @@
 """Imported by neofoam through the ``neofoam.plugins`` entry point (and by
-:func:`neofoam_mechanics.solver.run_multi_region`): makes NeoFOAM's solver registry resolve
+:func:`neofoam_fem.solver.run_multi_region`): makes NeoFOAM's solver registry resolve
 region solvers of external packages.
 
 NeoFOAM's ``neofoam.framework.solver.registry.resolve_solver`` (which ``multiRun`` uses for
@@ -30,7 +30,7 @@ def _from_entry_points(name: str) -> Any:
 
 
 def _wrap(builtin: Callable[[str], Any]) -> Callable[[str], Any]:
-    if getattr(builtin, "_neofoam_mechanics", False):
+    if getattr(builtin, "_neofoam_fem", False):
         return builtin
 
     def resolve_solver(name: str) -> Any:
@@ -42,7 +42,7 @@ def _wrap(builtin: Callable[[str], Any]) -> Callable[[str], Any]:
                 raise
             return spec
 
-    resolve_solver._neofoam_mechanics = True  # type: ignore[attr-defined]
+    resolve_solver._neofoam_fem = True  # type: ignore[attr-defined]
     resolve_solver.__doc__ = builtin.__doc__
     return resolve_solver
 
@@ -62,12 +62,12 @@ def install() -> None:
 
     registry.resolve_solver = _wrap(registry.resolve_solver)
     builtin_names = registry.list_solver_names
-    if not getattr(builtin_names, "_neofoam_mechanics", False):
+    if not getattr(builtin_names, "_neofoam_fem", False):
 
         def list_solver_names() -> list[str]:
             return sorted(set(builtin_names()) | set(region_solver_names()))
 
-        list_solver_names._neofoam_mechanics = True  # type: ignore[attr-defined]
+        list_solver_names._neofoam_fem = True  # type: ignore[attr-defined]
         registry.list_solver_names = list_solver_names
     multi_run = sys.modules.get("neofoam.solver.multiRun.multiRun")
     if multi_run is not None:

@@ -17,8 +17,8 @@ from typing import Optional
 import numpy as np
 from geometry import PlateGeometry, make_plate
 
-from neofoam_mechanics.discipline import solid_case
-from neofoam_mechanics.io import (
+from neofoam_fem.discipline import solid_case
+from neofoam_fem.io import (
     ALUMINIUM,
     CoupledConduction,
     FixedComponents,

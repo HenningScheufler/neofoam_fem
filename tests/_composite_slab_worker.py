@@ -13,7 +13,7 @@ import numpy as np
 from neofoam.framework.coupling import coupling
 from neofoam.framework.execution_observer import ExecutionObserver, observe
 
-from neofoam_mechanics.solver import run_multi_region
+from neofoam_fem.solver import run_multi_region
 
 
 class Outcomes(ExecutionObserver):

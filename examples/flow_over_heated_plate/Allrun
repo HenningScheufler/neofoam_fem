@@ -2,7 +2,7 @@
 cd "${0%/*}" || exit                                # Run from this directory
 #------------------------------------------------------------------------------
 # NeoFOAM's flowOverHeatedPlate tutorial (conjugate heat transfer, preCICE's
-# flow-over-heated-plate) with the plate as a neofoam_mechanics fenicsxSolid
+# flow-over-heated-plate) with the plate as a neofoam_fem fenicsxSolid
 # region instead of NeoFOAM's heatConductionNeoN. The fluid is NeoFOAM's
 # incompressibleFluidNeoN (or incompressibleFluid on OpenFOAM via pybFoam:
 # ./Allrun incompressibleFluid). multiRun couples them in one process
@@ -18,6 +18,6 @@ pixi="pixi run --manifest-path ../../pixi.toml"
 sed -i "s/^  fluid: .*/  fluid: $fluid/" system/controlDict.yaml
 blockMesh -region fluid > log.blockMesh 2>&1 || exit 1
 
-$pixi python -m neofoam_mechanics.solver > log.multiRun 2>&1 || exit 1
+$pixi python -m neofoam_fem.solver > log.multiRun 2>&1 || exit 1
 [ -f compare.py ] && $pixi python compare.py | tee log.compare
 #------------------------------------------------------------------------------

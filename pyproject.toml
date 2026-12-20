@@ -1,5 +1,5 @@
 [project]
-name = "neofoam-mechanics"
+name = "neofoam-fem"
 version = "0.1.0"
 description = "FEniCSx (dolfinx) solid mechanics and heat conduction add-on for NeoFOAM"
 authors = [{ name = "Henning Scheufler", email = "henning.scheufler@web.de" }]
@@ -8,23 +8,23 @@ requires-python = ">=3.10"
 dependencies = []
 
 [project.scripts]
-neofoam-mechanics = "neofoam_mechanics.cli:main"
+neofoam-fem = "neofoam_fem.cli:main"
 
 # Imported by neofoam on every command (feat/plugin-entry-points): lets the multi-region
 # solver registry resolve the region solvers below.
 [project.entry-points."neofoam.plugins"]
-mechanics = "neofoam_mechanics.plugin"
+fem = "neofoam_fem.plugin"
 
 # Exposed as `neofoam solver <name>` (feat/plugin-entry-points): run(argv) callables.
 [project.entry-points."neofoam.solvers"]
-fenicsxSolid = "neofoam_mechanics.solver:run"
-multiRunMechanics = "neofoam_mechanics.solver:run_multi_region"
+fenicsxSolid = "neofoam_fem.solver:run"
+multiRunMechanics = "neofoam_fem.solver:run_multi_region"
 
 # Region solvers (neofoam SolverSpec objects) for `regionSolvers` in system/controlDict.yaml
 # of a NeoFOAM multiRun case. NeoFOAM's registry only scans neofoam.solver.<name>; this
-# group is resolved by neofoam_mechanics.plugin (see README).
+# group is resolved by neofoam_fem.plugin (see README).
 [project.entry-points."neofoam.region_solvers"]
-fenicsxSolid = "neofoam_mechanics.region:fenicsxSolid"
+fenicsxSolid = "neofoam_fem.region:fenicsxSolid"
 
 [build-system]
 requires = ["setuptools>=64"]
@@ -49,4 +49,4 @@ target-version = "py310"
 select = ["E", "F", "I"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["neofoam_mechanics"]
+known-first-party = ["neofoam_fem"]
