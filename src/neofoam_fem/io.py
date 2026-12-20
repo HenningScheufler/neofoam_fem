@@ -30,10 +30,12 @@ if TYPE_CHECKING:  # gemseo is only needed for design_space
 __all__ = [
     "ALUMINIUM",
     "Box",
+    "Compliance",
     "Contact",
     "Convection",
     "CoupledConduction",
     "CoupledForce",
+    "Density",
     "Displacement",
     "Fixed",
     "FixedComponents",
@@ -55,6 +57,7 @@ __all__ = [
     "Traction",
     "Var",
     "Vec",
+    "VolumeFraction",
     "design_space",
     "limits",
     "unit",
@@ -344,6 +347,38 @@ class StressNorm(Io):
     power: float = Var(40.0, 2.0, 200.0, "-", "the higher, the closer to the highest stress")
 
 
+class Compliance(Io):
+    """The work of the loads on the displacement [J, per metre of thickness in 2D]: twice the
+    strain energy, so the lower, the stiffer."""
+
+
+class VolumeFraction(Io):
+    """The filtered density averaged over the volume: the share of the material used."""
+
+
+class Density(Io):
+    """A material density per cell, the variable of a topology optimisation
+    (:mod:`neofoam_fem.density`). The stiffness is the material's times
+    ``min_stiffness + (1 - min_stiffness) * filtered^penalty``, the weight that times ``filtered``.
+
+    ``file`` is a NumPy ``.npy`` array with one value in [0, 1] per cell; a relative path starts
+    at the case folder. The order of the cells is
+
+    * ``gmsh``: that of the mesh file (``gmsh.model.mesh.getElements(gdim)``);
+    * ``rectangle`` of quadrilaterals: along y first, cell ``(i, j)`` is ``i * cells[1] + j``;
+    * ``box`` of hexahedra: along x first, ``(i, j, k)`` is ``i + cells[0] * (j + cells[1] * k)``;
+    * triangles and tetrahedra: the order in which dolfinx creates them."""
+
+    file: Path
+    penalty: float = Var(3.0, 1.0, 10.0, "-", "SIMP power: above 1, it makes half density poor")
+    min_stiffness: float = Var(1e-9, 1e-12, 1.0, "-", "relative stiffness of an empty cell")
+    filter_radius: float = Var(0.0, 0.0, 1e6, "m", "radius of the density filter, 0: none")
+
+    @field_serializer("file")
+    def _file_as_text(self, file: Path) -> str:
+        return str(file)
+
+
 class MechanicalSettings(Io):
     """Linear (thermo)elasticity, small strain. 2D meshes are plane strain or plane stress.
 
@@ -365,11 +400,15 @@ class MechanicalSettings(Io):
     #: contact pairs between patches, solved by active-set iterations (quasi-static only)
     contact: list[Contact] = Field(default_factory=list)
     contact_iterations: int = Field(50, ge=1, le=1000)
+    #: a density per cell, for topology optimisation
+    density: Optional[Density] = None
 
     @model_validator(mode="after")
     def _check_contact(self) -> "MechanicalSettings":
         if self.contact and self.dynamic:
             raise ValueError("contact is quasi-static only")
+        if self.contact and self.density:
+            raise ValueError("contact does not support a density per cell")
         if len({c.method for c in self.contact}) > 1:
             raise ValueError("all contact pairs of a case must use the same method")
         if any(c.friction > 0 and c.method != "nitsche" for c in self.contact):

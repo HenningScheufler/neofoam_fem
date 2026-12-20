@@ -10,7 +10,7 @@ models with units and limits, a GEMSEO discipline wrapper.
 ```bash
 pixi install
 pixi run install-neofoam   # clones NeoFOAM simplify-mp/9-precice-fsi into ext/NeoFOAM-simplify-mp, builds it into build/neofoam-simplify-mp
-pixi run test              # 89 tests
+pixi run test              # 106 tests
 pixi run cold-plate        # examples/cold_plate_solid, every step under a 6 GB memory cap
 ```
 
@@ -22,8 +22,9 @@ pixi run cold-plate        # examples/cold_plate_solid, every step under a 6 GB 
 | `mesh` | `SolidMesh` (dolfinx mesh + named patches), generated meshes, gmsh `.msh` (physical groups = patches), `step_to_msh` (STEP from FreeCAD via gmsh/OCC) |
 | `solid` | `SolidRegion`: `ThermalProblem` (Lagrange P_k, backward Euler or steady), `MechanicalProblem` (vector P_k; 3D, plane strain/stress; quasi-static or generalized-alpha dynamics; LU or CG+GAMG with rigid body near-null space), `von_mises()`, coupling views `ThermalInterface`/`MechanicalInterface`, `ResultWriter` (VTX) |
 | `mapping` | `NearestNeighbour` (the stack's mapping), `Projection` (lumped L2 projection of face data onto P1 patch nodes, conservative), `conservative_forces`, `SurfaceMesh` |
-| `sensitivity` | the shape gradient: how a smooth peak stress on a patch changes with every mesh node, by automatic differentiation and one adjoint solve |
-| `adjoint` | the optional model that runs it in `fenicsxSolid`: switched on by the list `gradients:` of `system/<region>/adjoint.yaml`, each entry written to `results/<region>/gradients/<name>.npz` (`value`, `nodes`); the table source `solidObjective` gives its value |
+| `density` | a material density per cell for topology optimisation, `mechanical.density` in `solid.yaml` (`file`, `penalty`, `min_stiffness`, `filter_radius`): SIMP stiffness and density filter |
+| `sensitivity` | how an objective (peak stress on a patch, compliance, volume fraction) changes with every mesh node and every cell's density, by automatic differentiation and one adjoint solve |
+| `adjoint` | the optional model that runs it in `fenicsxSolid`: switched on by the list `gradients:` of `system/<region>/adjoint.yaml`, each entry written to `results/<region>/gradients/<name>.npz` (`value`, `nodes`, `density`); the table source `solidObjective` gives its value |
 | `models` | the family of `fenicsxSolid`'s optional models; NeoFOAM detects, builds and injects them from the case files |
 | `region` | `fenicsxSolid`, the NeoFOAM region solver (multiRun), its `@coupled` ports |
 | `plugin`, `solver`, `cli` | entry points, `neofoam-fem` CLI |

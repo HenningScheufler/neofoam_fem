@@ -1,52 +1,85 @@
-"""How a stress on a patch changes when the mesh nodes move: the shape gradient.
+"""How an objective changes when the mesh nodes move or the density per cell changes.
 
-FEniCS differentiates the weak form with respect to the displacement and the mesh coordinates
-(UFL's automatic differentiation); the adjoint method then needs one more linear solve, however
-many nodes or design variables there are. Multiply the gradient by the nodes' movement per
-design variable for the derivative with respect to that variable::
+FEniCS differentiates the weak form with respect to the displacement, the mesh coordinates and
+the density (UFL's automatic differentiation); the adjoint method then needs one more linear
+solve, however many nodes or design variables there are. Multiply the gradient by the nodes'
+movement per design variable for the derivative with respect to that variable::
 
-    value, gradient = stress_norm_gradient(region.mechanical, StressNorm(patch="hole"))
-    d_value_d_width = (gradient * d_nodes_d_width).sum()
+    value, gradient = objective_gradient(region.mechanical, StressNorm(patch="hole"))
+    d_value_d_width = (gradient["nodes"] * d_nodes_d_width).sum()
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any, Optional, Union
 
 import numpy as np
 import ufl
 from dolfinx import fem
 
-from neofoam_fem.io import CoupledForce, StressNorm
+from neofoam_fem.io import Compliance, CoupledForce, StressNorm, VolumeFraction
 
 if TYPE_CHECKING:
     from neofoam_fem.solid import MechanicalProblem, SolidRegion
 
-__all__ = ["check", "stress_norm", "stress_norm_gradient"]
+__all__ = ["check", "objective_gradient", "objective_value"]
+
+Objective = Union[StressNorm, Compliance, VolumeFraction]
 
 #: FEniCS would choose the degree by the power, and so use hundreds of points per facet
 _QUADRATURE = {"quadrature_degree": 10}
 
 
-def stress_norm(problem: MechanicalProblem, objective: StressNorm) -> float:
-    """The norm of *objective* for the solved *problem*, without the adjoint solve."""
-    return _stress_norm(problem, objective)[0]
+def objective_value(problem: MechanicalProblem, objective: Objective) -> float:
+    """The *objective* for the solved *problem*, without an adjoint solve."""
+    return _functional(problem, objective)[0]
 
 
-def stress_norm_gradient(
-    problem: MechanicalProblem, objective: StressNorm
-) -> tuple[float, np.ndarray]:
-    """The norm of *objective* for the solved *problem*, and its shape gradient.
+def objective_gradient(
+    problem: MechanicalProblem, objective: Objective
+) -> tuple[float, dict[str, np.ndarray]]:
+    """The *objective* for the solved *problem*, and its gradients:
 
-    The gradient has a row per mesh node, in the order of the mesh file (of creation for a
-    generated mesh), and a column per dimension: the change of the norm per metre the node
-    moves. Serial, static, mechanical problems without contact only (:func:`check`).
+    * ``nodes``: the change per metre a mesh node moves, a row per node in the order of the mesh
+      file (of creation for a generated mesh) and a column per dimension. Left out with a density
+      filter, whose weights change with the nodes too;
+    * ``density``: the change per unit of each value in the density file, in the file's order.
+
+    Serial, static, mechanical problems without contact only (:func:`check`).
     """
-    check(problem)
-    value, norm = _stress_norm(problem, objective)
-    adjoint = _adjoint(problem, norm)
-    residual = ufl.action(problem.L - ufl.action(problem.a, problem.u), adjoint)
-    return value, _node_derivative(problem.region, norm + residual)
+    check(problem, objective)
+    value, functional = _functional(problem, objective)
+    if problem.u in functional.coefficients():
+        adjoint = _adjoint(problem, functional)
+        functional += ufl.action(problem.L - ufl.action(problem.a, problem.u), adjoint)
+    gradients = {}
+    density, settings = problem.density, problem.settings.density
+    if density is not None:
+        gradients["density"] = density.derivative(functional)
+    if settings is None or settings.filter_radius == 0.0:
+        gradients["nodes"] = _node_derivative(problem.region, functional)
+    return value, gradients
+
+
+def _functional(problem: MechanicalProblem, objective: Objective) -> tuple[float, Any]:
+    """The value, and a form whose first variation is that of the value."""
+    if isinstance(objective, StressNorm):
+        return _stress_norm(problem, objective)
+    if isinstance(objective, Compliance):
+        work = ufl.action(problem.L, problem.u)
+        return _integral(work), work
+    return _volume_fraction(problem)
+
+
+def _volume_fraction(problem: MechanicalProblem) -> tuple[float, Any]:
+    assert problem.density is not None  # see check
+    region = problem.region
+    used = problem.density.filtered * region.dx
+    size = fem.Constant(region.mesh.mesh, 1.0) * region.dx
+    total = _integral(size)
+    value = _integral(used) / total
+    share = fem.Constant(region.mesh.mesh, 1 / total) * used
+    return value, share - fem.Constant(region.mesh.mesh, value / total) * size
 
 
 def _stress_norm(problem: MechanicalProblem, objective: StressNorm) -> tuple[float, Any]:
@@ -69,10 +102,10 @@ def _stress_norm(problem: MechanicalProblem, objective: StressNorm) -> tuple[flo
     return value, norm
 
 
-def check(problem: Optional[MechanicalProblem]) -> None:
+def check(problem: Optional[MechanicalProblem], objective: Objective) -> None:
     """Raise if the gradient of *problem* would be wrong, as it leaves out part of the model."""
     if problem is None:
-        raise ValueError("the shape gradient needs a mechanical problem")
+        raise ValueError("a gradient needs a mechanical problem")
     region, settings = problem.region, problem.settings
     unsupported = {
         "several processes": region.comm.size > 1,
@@ -82,7 +115,11 @@ def check(problem: Optional[MechanicalProblem]) -> None:
         "a coupled force": any(isinstance(bc, CoupledForce) for bc in settings.patches.values()),
     }
     if found := [name for name, present in unsupported.items() if present]:
-        raise ValueError(f"the shape gradient does not support {' and '.join(found)}")
+        raise ValueError(f"a gradient does not support {' and '.join(found)}")
+    if isinstance(objective, StressNorm):
+        region.mesh.tag(objective.patch)
+    if isinstance(objective, VolumeFraction) and problem.density is None:
+        raise ValueError("volume_fraction needs a density in solid.yaml")
 
 
 def _integral(form: Any) -> float:

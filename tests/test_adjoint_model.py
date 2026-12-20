@@ -34,6 +34,7 @@ SOLID = {
 THERMAL = {"patches": {"xmin": {"type": "fixedTemperature"}}}
 STRESS = {"name": "peak", "type": "stress_norm", "patch": "ymax", "power": 20.0}
 ADJOINT = {"gradients": [STRESS]}
+VOLUME = {"gradients": [{"name": "material", "type": "volume_fraction"}]}
 FILE = "results/gradients/peak.npz"
 
 
@@ -72,7 +73,7 @@ def test_its_file_alone_switches_the_adjoint_on(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from neofoam_fem.io import StressNorm
-    from neofoam_fem.sensitivity import stress_norm_gradient
+    from neofoam_fem.sensitivity import objective_gradient
     from neofoam_fem.solid import SolidRegion
 
     monkeypatch.chdir(_case(tmp_path, ADJOINT))
@@ -81,7 +82,8 @@ def test_its_file_alone_switches_the_adjoint_on(
 
     region = SolidRegion(load_case(tmp_path))
     region.solve()
-    value, gradient = stress_norm_gradient(region.mechanical, StressNorm(patch="ymax", power=20.0))
+    value, gradients = objective_gradient(region.mechanical, StressNorm(patch="ymax", power=20.0))
+    gradient = gradients["nodes"]
     written_value, written_gradient = _gradient(tmp_path)
     assert written_value == pytest.approx(value, rel=1e-12)
     np.testing.assert_allclose(written_gradient, gradient, atol=1e-9 * np.abs(gradient).max())
@@ -215,6 +217,7 @@ COUPLED = {"patches": {"xmin": {"type": "fixed"}, "xmax": {"type": "coupledForce
         (ADJOINT, SOLID | {"thermal": THERMAL}, "does not support a thermal problem"),
         (ADJOINT, SOLID | {"mechanical": COUPLED}, "does not support a coupled force"),
         (ADJOINT, {"mesh": SOLID["mesh"], "thermal": THERMAL}, "needs a mechanical problem"),
+        (VOLUME, SOLID, "needs a density"),
     ],
 )
 def test_an_unsupported_case_is_refused_before_the_solve(

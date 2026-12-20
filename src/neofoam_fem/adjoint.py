@@ -6,19 +6,24 @@ solver does no adjoint work. Example::
 
     gradients:
       - {name: peak_stress, type: stress_norm, patch: hole, power: 100.0}
+      - {name: work, type: compliance}         # of the loads
+      - {name: material, type: volume_fraction}  # needs mechanical.density in solid.yaml
 
 At every write time, directly behind the solve, it solves one adjoint problem per entry
 (:mod:`neofoam_fem.sensitivity`) and writes ``results/<region>/gradients/<name>.npz``:
 
 * ``value`` -- the objective;
-* ``nodes`` -- its change per metre each mesh node moves, a row per node in the mesh file's order.
+* ``nodes`` -- its change per metre each mesh node moves, a row per node in the mesh file's order;
+  not with a density filter;
+* ``density`` -- with ``mechanical.density`` in ``solid.yaml``: its change per unit of each value
+  in the density file, in the same order, the filter included.
 
 ``ctx.models["gradients"]`` holds the :class:`Gradients`, for other models to use. The table
 source ``solidObjective`` (:mod:`neofoam_fem.postprocess`) gives the value of an entry.
 """
 
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal, Union
 
 import numpy as np
 from neofoam.framework.annotations import Model
@@ -29,27 +34,41 @@ from neofoam.framework.model import ModelSpec
 from neofoam.io import YAML, BaseConfig, IOStrategy, region_file
 from pydantic import Field, model_validator
 
-from neofoam_fem.io import StressNorm
+from neofoam_fem.io import Compliance, Io, StressNorm, VolumeFraction
 from neofoam_fem.models import fenicsxSolidModel
 from neofoam_fem.solid_model import SolidModel
 
-__all__ = ["AdjointConfig", "Gradients", "StressNormEntry", "adjoint"]
+__all__ = ["AdjointConfig", "Gradients", "adjoint"]
 
 CONFIG_FILE = "system/adjoint.yaml"
 
 
-class StressNormEntry(StressNorm):
-    """A named stress norm; ``name`` is also the name of its file."""
+class _Named(Io):
+    name: str = Field(pattern=r"^\w[\w.-]*$", description="also the name of the result file")
 
+
+class StressNormEntry(_Named, StressNorm):
     type: Literal["stress_norm"]
-    name: str = Field(pattern=r"^\w[\w.-]*$")
+
+
+class ComplianceEntry(_Named, Compliance):
+    type: Literal["compliance"]
+
+
+class VolumeFractionEntry(_Named, VolumeFraction):
+    type: Literal["volume_fraction"]
+
+
+Entry = Annotated[
+    Union[StressNormEntry, ComplianceEntry, VolumeFractionEntry], Field(discriminator="type")
+]
 
 
 @IOStrategy(YAML(CONFIG_FILE))
 class AdjointConfig(BaseConfig):
     """``system/<region>/adjoint.yaml``: the objectives to differentiate (none: no adjoint)."""
 
-    gradients: list[StressNormEntry]
+    gradients: list[Entry]
 
     @model_validator(mode="after")
     def _check_names(self) -> "AdjointConfig":
@@ -64,12 +83,11 @@ class Gradients:
 
     Raises at once, before the solve, for a patch or a problem it does not support."""
 
-    def __init__(self, region: Any, entries: list[StressNormEntry]) -> None:
+    def __init__(self, region: Any, entries: list[Entry]) -> None:
         from neofoam_fem.sensitivity import check  # dolfinx only here
 
         for entry in entries:
-            check(region.mechanical)
-            region.mesh.tag(entry.patch)
+            check(region.mechanical, entry)
         self._region = region
         self._entries = {entry.name: entry for entry in entries}
 
@@ -79,17 +97,17 @@ class Gradients:
 
     def value(self, name: str) -> float:
         """The objective for the current solution, without an adjoint solve."""
-        from neofoam_fem.sensitivity import stress_norm
+        from neofoam_fem.sensitivity import objective_value
 
-        return stress_norm(self._region.mechanical, self._entry(name))
+        return objective_value(self._region.mechanical, self._entry(name))
 
-    def compute(self, name: str) -> tuple[float, np.ndarray]:
-        """The objective and its change per metre each node moves, for the current solution."""
-        from neofoam_fem.sensitivity import stress_norm_gradient
+    def compute(self, name: str) -> tuple[float, dict[str, np.ndarray]]:
+        """The objective and its gradients by what they are taken, for the current solution."""
+        from neofoam_fem.sensitivity import objective_gradient
 
-        return stress_norm_gradient(self._region.mechanical, self._entry(name))
+        return objective_gradient(self._region.mechanical, self._entry(name))
 
-    def _entry(self, name: str) -> StressNormEntry:
+    def _entry(self, name: str) -> Entry:
         try:
             return self._entries[name]
         except KeyError:
@@ -131,7 +149,7 @@ def solve_adjoint(ctx: Context, solid: Model[SolidModel], gradients: Model[Gradi
     if not ctx.time.write_time:
         return
     for name in gradients.names:
-        value, nodes = gradients.compute(name)
+        value, arrays = gradients.compute(name)
         path = solid.results / "gradients" / f"{name}.npz"
         path.parent.mkdir(parents=True, exist_ok=True)
-        np.savez(path, value=value, nodes=nodes)
+        np.savez(path, value=value, **arrays)

@@ -26,7 +26,7 @@ from neofoam_fem.io import (  # noqa: E402
     Traction,
 )
 from neofoam_fem.mesh import create_mesh  # noqa: E402
-from neofoam_fem.sensitivity import stress_norm_gradient  # noqa: E402
+from neofoam_fem.sensitivity import objective_gradient  # noqa: E402
 from neofoam_fem.solid import SolidRegion  # noqa: E402
 
 NORM = StressNorm(patch="ymax", power=20.0)
@@ -81,12 +81,14 @@ def test_gradient_matches_a_central_difference(name: str) -> None:
     case = CASES[name]
     region, movement = _solved(case, 0.0)
 
-    _, gradient = stress_norm_gradient(region.mechanical, NORM)
+    _, gradient = objective_gradient(region.mechanical, NORM)
 
     above, below = (
-        stress_norm_gradient(_solved(case, step)[0].mechanical, NORM)[0] for step in (STEP, -STEP)
+        objective_gradient(_solved(case, step)[0].mechanical, NORM)[0] for step in (STEP, -STEP)
     )
-    assert (gradient * movement).sum() == pytest.approx((above - below) / (2 * STEP), rel=1e-6)
+    assert (gradient["nodes"] * movement).sum() == pytest.approx(
+        (above - below) / (2 * STEP), rel=1e-6
+    )
 
 
 def test_norm_of_a_uniform_stress_is_that_stress() -> None:
@@ -102,7 +104,7 @@ def test_norm_of_a_uniform_stress_is_that_stress() -> None:
     )
     region, _ = _solved(case, 0.0)
 
-    value, _ = stress_norm_gradient(region.mechanical, NORM)
+    value, _ = objective_gradient(region.mechanical, NORM)
 
     assert value == pytest.approx(1e6, rel=1e-9)
 
@@ -115,4 +117,4 @@ def test_gradient_refuses_a_thermal_problem() -> None:
     region, _ = _solved(case, 0.0)
 
     with pytest.raises(ValueError, match="does not support a thermal problem"):
-        stress_norm_gradient(region.mechanical, NORM)
+        objective_gradient(region.mechanical, NORM)

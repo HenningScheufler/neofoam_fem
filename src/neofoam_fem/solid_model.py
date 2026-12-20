@@ -91,4 +91,6 @@ class _VtkHdfOutput:
             point_data["D_mag"] = np.linalg.norm(D, axis=1)
             self._dg0.interpolate(mech.von_mises())
             cell_data["von_mises"] = self._dg0.x.array.copy()
+            if mech.density is not None:
+                cell_data["density"] = mech.density.filtered.x.array.copy()
         self._file.write(time, point_data=point_data, cell_data=cell_data)
