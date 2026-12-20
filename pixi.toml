@@ -7,9 +7,9 @@ version = "0.1.0"
 
 [activation.env]
 # The NeoFOAM checkout built by install-neofoam: a local clone of the 0.4 stack's top branch
-# pr04/9-precice-fsi (pixi run clone-neofoam), never the worktrees. Its NeoN is the checkout
-# NEOFOAM_NEON_DIR.
-NEOFOAM_SRC = "$PIXI_PROJECT_ROOT/ext/NeoFOAM-pr04"
+# simplify-mp/9-precice-fsi (pixi run clone-neofoam), never the worktrees. Its NeoN is the
+# checkout NEOFOAM_NEON_DIR.
+NEOFOAM_SRC = "$PIXI_PROJECT_ROOT/ext/NeoFOAM-simplify-mp"
 NEOFOAM_NEON_DIR = "${NEOFOAM_NEON_DIR:-$PIXI_PROJECT_ROOT/../NeoFOAM/.claude/worktrees/ms-work/neon-vtkhdf}"
 # System OpenFOAM (Int32, system OpenMPI 4) that NeoFOAM and pybFoam link against.
 FOAM_BASHRC = "$HOME/OpenFOAM/OpenFOAM-v2406/etc/bashrc"
@@ -56,6 +56,8 @@ libxml2-devel = "*"
 nanobind = ">=3.0.1,<3.1"
 # GEMSEO 7 breaks the Discipline API used here (as neofoam_mdao)
 gemseo = ">=6.3,<7"
+# runs NeoFOAM studies (neofoam.tooling.study), as neofoam_tutorials' mechanics benchmarks
+snakemake = ">=9.27.1,<10"
 
 [tasks]
 # Installing the package is what registers its entry points with neofoam.
@@ -65,16 +67,16 @@ install-plugin = 'pip install -e . --no-build-isolation --no-deps'
 test = { cmd = '''bash -c 'source "$FOAM_BASHRC" 2>/dev/null || true; $CAPPED pytest -v' ''', depends-on = ["install-plugin"] }
 test-neofoam = { cmd = '''bash -c 'source "$FOAM_BASHRC" 2>/dev/null || true; $CAPPED pytest -v -m neofoam' ''', depends-on = ["install-plugin"] }
 test-fem = { cmd = "$CAPPED pytest -v -m 'not neofoam'", depends-on = ["install-plugin"] }
-# A local clone of NeoFOAM's pr04/9-precice-fsi in ext/NeoFOAM-pr04; the NeoFOAM repository
-# and its worktrees are only read.
-clone-neofoam = '''test -d "$NEOFOAM_SRC" || git clone --no-hardlinks --branch pr04/9-precice-fsi \
+# A local clone of NeoFOAM's simplify-mp/9-precice-fsi in ext/NeoFOAM-simplify-mp; the NeoFOAM
+# repository and its worktrees are only read.
+clone-neofoam = '''test -d "$NEOFOAM_SRC" || git clone --no-hardlinks --branch simplify-mp/9-precice-fsi \
   "$PIXI_PROJECT_ROOT/../NeoFOAM" "$NEOFOAM_SRC"'''
 
 # Optional: dolfinx_contact, for contact method "nitsche" (about 5 min with JOBS=2).
 [tasks.install-dolfinx-contact]
 cmd = "bash scripts/install_dolfinx_contact.sh"
 
-# Builds neofoam (pybFoam bundled) out of source into build/neofoam, CUDA off, NeoN from
+# Builds neofoam (pybFoam bundled) out of source into build/neofoam-simplify-mp, CUDA off, NeoN from
 # $NEOFOAM_NEON_DIR, with neofoam.precice_algorithms (IQN-ILS), against the system OpenFOAM
 # v2406 (sourced here) with the system compiler that built it (as the stack's
 # fenicsx/pixi.toml does). Re-run after C++ changes in $NEOFOAM_SRC.
@@ -86,7 +88,7 @@ cmd = '''systemd-run --user --scope --quiet -p MemoryMax=12G -p MemorySwapMax=0 
   bash -c 'set -e; source "$FOAM_BASHRC" || true; \
   export CC={{ cc }} CXX={{ cxx }} CMAKE_GENERATOR=Ninja CMAKE_BUILD_PARALLEL_LEVEL=8 MAKEFLAGS=-j8; \
   pip install --no-build-isolation --no-deps "$NEOFOAM_SRC" -v \
-    --config-settings=build-dir="$PIXI_PROJECT_ROOT/build/neofoam" \
+    --config-settings=build-dir="$PIXI_PROJECT_ROOT/build/neofoam-simplify-mp" \
     --config-settings=cmake.define.CPM_USE_LOCAL_PACKAGES=OFF \
     --config-settings=cmake.define.Kokkos_ENABLE_CUDA=OFF \
     --config-settings=cmake.define.NEOFOAM_WITH_MPI=ON \

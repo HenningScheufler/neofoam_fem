@@ -9,8 +9,8 @@ models with units and limits, a GEMSEO discipline wrapper.
 
 ```bash
 pixi install
-pixi run install-neofoam   # clones NeoFOAM pr04/9-precice-fsi into ext/NeoFOAM-pr04, builds it into build/neofoam
-pixi run test              # 38 tests
+pixi run install-neofoam   # clones NeoFOAM simplify-mp/9-precice-fsi into ext/NeoFOAM-simplify-mp, builds it into build/neofoam-simplify-mp
+pixi run test              # 62 tests
 pixi run cold-plate        # examples/cold_plate_solid, every step under a 6 GB memory cap
 ```
 
@@ -28,7 +28,7 @@ pixi run cold-plate        # examples/cold_plate_solid, every step under a 6 GB 
 
 ## How it maps to NeoFOAM's coupling framework
 
-NeoFOAM 0.4 (`pr04/9-precice-fsi`, read only): every region is an ordinary NeoFOAM `Solver`
+NeoFOAM 0.4 (`simplify-mp/9-precice-fsi`, read only): every region is an ordinary NeoFOAM `Solver`
 that runs its own time loop; `multiRun` (`participants` in `system/controlDict.yaml`, a
 region's files in `constant/<region>/`, `0/<region>/`, `system/<region>/`) runs each region on a
 thread of its own. `system/coupling.yaml` pairs the regions' ports (`exchanges`) and couples
@@ -63,7 +63,7 @@ cd <case> && pixi run --manifest-path <this repo>/pixi.toml python -m neofoam_fe
 One pixi environment (`pixi.lock`): python 3.12, **fenics-dolfinx 0.10.0** (the stack's
 pin; 0.11.0 exists on conda-forge), petsc 3.25.5, openmpi 5.0.10, gmsh 4.15.2, numpy 2.3.3,
 scipy 1.15.2, pydantic 2.11.9, h5py 3.14.0, gemseo 6.3.3 and nanobind 3.0.x from PyPI; NeoFOAM
-(`pr04/9-precice-fsi`, NeoN from `NEOFOAM_NEON_DIR`, pybFoam bundled) built from source against
+(`simplify-mp/9-precice-fsi`, NeoN from `NEOFOAM_NEON_DIR`, pybFoam bundled) built from source against
 the system **OpenFOAM v2406** with the system compiler.
 
 Why not neofoam_mdao's environment: conda-forge's `openfoam` (greole channel) needs int64
