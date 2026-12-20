@@ -32,7 +32,19 @@ OBJECTIVES = [
     {"name": "material", "type": "volume_fraction"},
     {"name": "stress", "type": "stress_norm", "patch": "top", "power": 8.0},
 ]
-REACTION = {"name": "reaction", "source": {"type": "solidReaction", "patch": "clamp"}}
+TABLES = [
+    {"name": "reaction", "source": {"type": "solidReaction", "patch": "clamp"}},
+    {
+        "name": "stress",
+        "source": {"type": "solidField", "field": "von_mises"},
+        "pipeline": [{"type": "volIntegrate"}],
+    },
+    {
+        "name": "deflection",
+        "source": {"type": "solidPatch", "field": "D", "patch": "load"},
+        "pipeline": [{"type": "mag"}, {"type": "max"}],
+    },
+]
 
 
 @pytest.fixture(scope="module")
@@ -87,7 +99,7 @@ def _solve(
     mechanical = {"patches": patches, "linear_solver": solver, "density": density}
     files = {
         "system/controlDict.yaml": CONTROL,
-        "system/postProcess.yaml": {"tables": [REACTION] if "clamp" in patches else []},
+        "system/postProcess.yaml": {"tables": TABLES if "clamp" in patches else []},
         "system/adjoint.yaml": {"gradients": OBJECTIVES if gradients is None else gradients},
         "constant/solid.yaml": {
             "mesh": mesh
@@ -153,12 +165,15 @@ def test_four_processes_give_the_result_of_one(
     density = _written_density(tmp_path / "1")
     assert len(density) == np.prod(CELLS)
     np.testing.assert_allclose(_written_density(tmp_path / "4"), density, atol=1e-12)
-    reactions = [
-        (tmp_path / n / "postProcessing/reaction.csv").read_text().split()[-1] for n in "14"
-    ]
-    expected = [float(x) for x in reactions[0].split(",")]
-    assert [float(x) for x in reactions[1].split(",")] == pytest.approx(expected, abs=1.0)
-    assert expected[-1] == pytest.approx(1e6 * 0.5 * 2.0, rel=1e-6)
+    for table in TABLES:  # one row, of all processes
+        file = f"postProcessing/{table['name']}.csv"
+        rows, expected = (
+            np.loadtxt(tmp_path / n / file, delimiter=",", skiprows=1, ndmin=2) for n in "41"
+        )
+        assert len(rows) == len(expected) == 1
+        np.testing.assert_allclose(rows, expected, atol=1e-6 * np.abs(expected).max())
+        if table["name"] == "reaction":
+            assert expected[0, -1] == pytest.approx(1e6 * 0.5 * 2.0, rel=1e-6)
 
 
 def test_the_gradients_match_a_central_difference_on_four_processes(
