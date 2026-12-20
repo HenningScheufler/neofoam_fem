@@ -68,7 +68,7 @@ from neofoam.solver.regions import NearWallTemperature, WallDisplacement, WallTr
 from neofoam_fem import _mpi
 from neofoam_fem import adjoint as _adjoint  # noqa: F401  # registers the model
 from neofoam_fem import (
-    postprocess as _postprocess,  # noqa: F401  # registers the solid sources
+    postprocess as _postprocess,  # also registers the solid sources
 )
 from neofoam_fem.io import CoupledConduction, CoupledForce, SolidCase
 from neofoam_fem.models import fenicsxSolidModel
@@ -204,6 +204,8 @@ def create_init(case_dir: Optional[Path] = None, region: Optional[str] = None) -
 
     @spec_builder.load
     def load_config() -> LoadResult:
+        from mpi4py import MPI  # only where a case runs: it starts MPI
+
         loop = ModelRuntime(
             spec=solutionLoop,
             name="solutionLoop_main",
@@ -211,6 +213,7 @@ def create_init(case_dir: Optional[Path] = None, region: Optional[str] = None) -
         )
         # the region's tables (system/<region>/postProcess.yaml), stepped last
         post = postProcess.instantiate(resolved_case_dir, "main", mesh_region=region or "region0")
+        _postprocess.write_on_first_process(post.config, MPI.COMM_WORLD)
         return LoadResult(
             core_models=[loop, load_case(resolved_case_dir, region), post],
             optional_models=fenicsxSolid.detect_optional_models(
