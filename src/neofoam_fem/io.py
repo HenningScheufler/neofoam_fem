@@ -21,7 +21,7 @@ from collections.abc import Collection, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any, Literal, Optional, Union
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_serializer, model_validator
 from pydantic.fields import FieldInfo
 
 if TYPE_CHECKING:  # gemseo is only needed for design_space
@@ -30,6 +30,7 @@ if TYPE_CHECKING:  # gemseo is only needed for design_space
 __all__ = [
     "ALUMINIUM",
     "Box",
+    "Contact",
     "Convection",
     "CoupledConduction",
     "CoupledForce",
@@ -276,6 +277,11 @@ class GmshFile(Io):
     gdim: int = Field(3, ge=2, le=3)
     scale: float = Var(1.0, 1e-9, 1e9, "-", "coordinate scale (e.g. 1e-3 for mm)")
 
+    @field_serializer("path")
+    def _path_as_text(self, path: Path) -> str:
+        """A plain string, so the case writes as YAML (NeoFOAM's ``save_case``)."""
+        return str(path)
+
 
 MeshSpec = Annotated[Union[Interval, Rectangle, Box, GmshFile], Field(discriminator="type")]
 
@@ -299,6 +305,33 @@ class ThermalSettings(Io):
     degree: int = Field(1, ge=1, le=3)
 
 
+class Contact(Io):
+    """Contact of the ``slave`` patch on the ``master`` patch (small sliding).
+
+    ``method: penalty`` (default) uses an active set: a slave node is in contact where its gap to
+    the master surface closes; the penalty stiffness is ``penalty * E / h`` per area (``E`` the
+    largest Young's modulus of the case, ``h`` the size of the master facet). Slave nodes farther
+    than ``search_distance`` from the master surface, or beside it, are never in contact.
+
+    ``method: nitsche`` integrates the contact pressure over both patches (dolfinx_contact).
+
+    ``method: flexibility`` reduces the problem to the contact nodes by their compliance matrix:
+    no parameter and no penetration, but a direct solver and one solve per contact node."""
+
+    slave: str
+    master: str
+    penalty: float = Var(10.0, 1e-3, 1e6, "-", "penalty stiffness in units of E/h")
+    search_distance: float = Var(1e-3, 0.0, 1e3, "m", "largest initial gap that can close")
+    #: ``penalty``: node-to-surface penalty with an active set (built in, frictionless);
+    #: ``nitsche``: unbiased Nitsche from the optional package dolfinx_contact (consistent,
+    #: so far less penetration; optional Coulomb friction);
+    #: ``flexibility``: compliance matrix of the contact nodes (built in, frictionless, serial).
+    #: All pairs of a case use one method.
+    method: Literal["penalty", "nitsche", "flexibility"] = "penalty"
+    nitsche_gamma: float = Var(10.0, 1e-3, 1e6, "-", "Nitsche stabilisation in units of E/h")
+    friction: float = Var(0.0, 0.0, 10.0, "-", "Coulomb friction coefficient (nitsche only)")
+
+
 class MechanicalSettings(Io):
     """Linear (thermo)elasticity, small strain. 2D meshes are plane strain or plane stress.
 
@@ -317,6 +350,19 @@ class MechanicalSettings(Io):
     #: ``direct``: LU (MUMPS); ``iterative``: CG with smoothed-aggregation AMG (GAMG) and the
     #: rigid body modes as near-null space, for large 3D meshes (much less memory than LU)
     linear_solver: Literal["direct", "iterative"] = "direct"
+    #: contact pairs between patches, solved by active-set iterations (quasi-static only)
+    contact: list[Contact] = Field(default_factory=list)
+    contact_iterations: int = Field(50, ge=1, le=1000)
+
+    @model_validator(mode="after")
+    def _check_contact(self) -> "MechanicalSettings":
+        if self.contact and self.dynamic:
+            raise ValueError("contact is quasi-static only")
+        if len({c.method for c in self.contact}) > 1:
+            raise ValueError("all contact pairs of a case must use the same method")
+        if any(c.friction > 0 and c.method != "nitsche" for c in self.contact):
+            raise ValueError("friction needs contact method 'nitsche'")
+        return self
 
 
 class SolidCase(Io):
@@ -327,6 +373,8 @@ class SolidCase(Io):
 
     mesh: MeshSpec
     material: Material = ALUMINIUM
+    #: materials of named bodies (volume physical groups of a gmsh mesh); other cells: ``material``
+    materials: dict[str, Material] = Field(default_factory=dict)
     thermal: Optional[ThermalSettings] = None
     mechanical: Optional[MechanicalSettings] = None
 

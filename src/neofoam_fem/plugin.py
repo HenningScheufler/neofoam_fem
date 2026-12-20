@@ -76,5 +76,7 @@ def install() -> None:
 
 try:  # neofoam imports this module as a plugin: install on import
     install()
+    # the solid's postProcess sources, so post_catalog (NeoFOAM's MCP) lists them
+    from neofoam_fem import postprocess as _postprocess  # noqa: F401
 except ImportError:  # neofoam not installed: the solid solver works without it
     pass

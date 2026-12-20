@@ -5,8 +5,6 @@ import weakref
 from functools import cache
 
 from neofoam.framework.context import Context
-from neofoam.lifecycle import register
-from neofoam.mpi import initialize
 
 _CONTEXTS: list["weakref.ref[Context]"] = []
 
@@ -24,6 +22,11 @@ def release_at_exit(ctx: Context) -> None:
 @cache
 def _register() -> None:
     """Register the end of dolfinx and PETSc after MPI, once per process."""
+    # imported on the first run, not with the solver: authoring a case (NeoFOAM's MCP) works
+    # with a NeoFOAM that has no process lifecycle yet
+    from neofoam.lifecycle import register
+    from neofoam.mpi import initialize
+
     initialize()
     register("dolfinx and PETSc", teardown=_end)
 

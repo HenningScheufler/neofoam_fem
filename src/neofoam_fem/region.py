@@ -40,7 +40,6 @@ from pathlib import Path
 from typing import Any, Optional
 
 import numpy as np
-import yaml
 from neofoam.algorithms.solution_loop.config import TimeControlConfig
 from neofoam.algorithms.solution_loop.solution_loop import SolutionLoopPredicate, solutionLoop
 from neofoam.framework.context import Context
@@ -57,14 +56,26 @@ from neofoam.framework.initialization import model as init_model
 from neofoam.framework.model import ModelRuntime
 from neofoam.framework.operations import IterativeOp, Operation, Operations, StepBuilder
 from neofoam.framework.solver import Solver
+from neofoam.framework.solver.runtime import core_model
 from neofoam.framework.types import OperationMetadata, Schedule
-from neofoam.io import YAML, IOStrategy
+from neofoam.io import YAML, BaseConfig, IOStrategy
+from neofoam.postprocess import PostProcessConfig, postProcess
 from neofoam.solver.regions import NearWallTemperature, WallDisplacement, WallTraction
 
 from neofoam_fem import _mpi
+from neofoam_fem import (
+    postprocess as _postprocess,  # noqa: F401  # registers the solid sources
+)
 from neofoam_fem.io import CoupledConduction, CoupledForce, SolidCase
 
-__all__ = ["ControlDictConfig", "coupled_ports", "fenicsxSolid", "load_case", "run"]
+__all__ = [
+    "ControlDictConfig",
+    "SolidCaseConfig",
+    "coupled_ports",
+    "fenicsxSolid",
+    "load_case",
+    "run",
+]
 
 CASE_FILE = "solid.yaml"
 
@@ -73,6 +84,14 @@ CASE_FILE = "solid.yaml"
 class ControlDictConfig(TimeControlConfig):
     """``system/controlDict.yaml``: the case's time control (a multiRun case's
     ``participants`` are ignored)."""
+
+
+@IOStrategy(YAML(f"constant/{CASE_FILE}"))
+class SolidCaseConfig(SolidCase, BaseConfig):
+    """``constant/<region>/solid.yaml``: the solid region (mesh, materials, the thermal and
+    the mechanical problem with its supports, loads and contact pairs). Declared as a NeoFOAM
+    config, so NeoFOAM's case tools (MCP ``list_configs``, ``config_schema``, ``save_case``,
+    ``validate_case``) author it like any other solver's files."""
 
 
 def case_file(case_dir: Path, region: Optional[str]) -> Path:
@@ -84,7 +103,7 @@ def load_case(case_dir: Path = Path("."), region: Optional[str] = None) -> Solid
     path = case_file(case_dir, region)
     if not path.is_file():
         raise FileNotFoundError(f"fenicsxSolid needs {path}")
-    return SolidCase.model_validate(yaml.safe_load(path.read_text()))
+    return SolidCaseConfig.load(case_dir=case_dir, mesh_region=region or "region0")
 
 
 def _pad3(rows: np.ndarray) -> np.ndarray:
@@ -262,19 +281,21 @@ def create_init(case_dir: Optional[Path] = None, region: Optional[str] = None) -
             name="solutionLoop_main",
             config=ControlDictConfig.load(case_dir=resolved_case_dir),
         )
+        # the region's tables (system/<region>/postProcess.yaml), stepped last
+        post = postProcess.instantiate(resolved_case_dir, "main", mesh_region=region or "region0")
         return LoadResult(
-            core_models=[loop, load_case(resolved_case_dir, region)], optional_models=[]
+            core_models=[loop, load_case(resolved_case_dir, region), post], optional_models=[]
         )
 
     @spec_builder.build
     def build_lazy(core_models: list[Any], optional_models: list[Any]) -> list[InitStep]:
-        loop, case = core_models
+        loop, case, post = core_models
 
         def create_solid(_ctx: dict[str, Any]) -> Any:
             return SolidModel(case, resolved_case_dir, region)
 
         builder = InitializerBuilder()
-        builder.add_core_models([("solution_loop_model", loop)])
+        builder.add_core_models([("solution_loop_model", loop), ("post_process_model", post)])
         builder.add(
             init_model("solutionLoop", lambda _ctx: loop, depends_on=["models.solution_loop"])
         )
@@ -304,6 +325,8 @@ def create_init(case_dir: Optional[Path] = None, region: Optional[str] = None) -
 
 fenicsxSolid = Solver("fenicsxSolid")
 fenicsxSolid.config(ControlDictConfig)
+fenicsxSolid.config(SolidCaseConfig)
+fenicsxSolid.config(PostProcessConfig)  # in-situ tables (system/postProcess.yaml)
 fenicsxSolid.on_instantiate = _mpi.start
 
 
@@ -323,8 +346,10 @@ def initialize(self: Any) -> Context:
 
 @fenicsxSolid.execution_graph_step
 def execution_graph(self: Any, ctx: Context) -> tuple[StepBuilder, Operations]:
-    """The time loop: start step -> solve (T, then D; wrapped by a coupling loop) -> write."""
+    """The time loop: start step -> solve (T, then D; wrapped by a coupling loop) -> write ->
+    the postProcess tables."""
     loop_ops = Operations(ctx.models["solutionLoop"].operations)
+    post_ops = Operations(core_model(self.state, "postProcess").operations)
     builder = StepBuilder()
     time_loop_op = Operation(
         func=IterativeOp(SolutionLoopPredicate()),
@@ -336,6 +361,9 @@ def execution_graph(self: Any, ctx: Context) -> tuple[StepBuilder, Operations]:
         time_builder.step(self.operations["start_step"])
         time_builder.step(self.operations["solve_solid"])
         time_builder.step(self.operations["write_output"])
+        # pure readers, last: a CSV row and the results just written agree
+        for op in post_ops:
+            time_builder.step(op)
     return builder, Operations()
 
 
