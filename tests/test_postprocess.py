@@ -20,7 +20,7 @@ import yaml
 pytest.importorskip("dolfinx")
 pytest.importorskip("neofoam.postprocess", exc_type=ImportError)
 
-from neofoam.postprocess import Max, Mean, Pipeline, SurfIntegrate  # noqa: E402
+from neofoam.postprocess import Max, Mean, Pipeline, SurfIntegrate, VolIntegrate  # noqa: E402
 
 from neofoam_fem.io import (  # noqa: E402
     Box,
@@ -28,6 +28,7 @@ from neofoam_fem.io import (  # noqa: E402
     Material,
     MechanicalSettings,
     SolidCase,
+    ThermalSettings,
     Traction,
 )
 from neofoam_fem.postprocess import (  # noqa: E402
@@ -99,6 +100,16 @@ def test_the_highest_stress_is_the_root_bending_stress(cantilever: SolidRegion) 
     # cell means sit inside the section and away from the root: below M c / I, not far below
     root = FORCE * LENGTH * (SIDE / 2) / (SIDE**4 / 12)
     assert 0.6 * root < row.value < root
+
+
+def test_the_volume_integral_of_the_temperature_is_exact_for_degree_2() -> None:
+    thermal = ThermalSettings(degree=2)
+    region = SolidRegion(SolidCase(mesh=Box(cells=(2, 2, 2), hexahedral=False), thermal=thermal))
+    region.thermal.T.interpolate(lambda x: x[0] ** 2 + x[1] * x[2])  # type: ignore[union-attr]
+
+    (row,) = (Pipeline(source=SolidField(field="T")) | VolIntegrate()).compute(_ctx(region)).values
+
+    assert row.value == pytest.approx(1 / 3 + 1 / 4, rel=1e-12)
 
 
 def test_contact_force_and_a_body_selection(tmp_path: Path) -> None:
