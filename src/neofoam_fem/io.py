@@ -49,6 +49,7 @@ __all__ = [
     "Rectangle",
     "SolidCase",
     "SolidResult",
+    "StressNorm",
     "ThermalBC",
     "ThermalSettings",
     "Traction",
@@ -332,6 +333,17 @@ class Contact(Io):
     friction: float = Var(0.0, 0.0, 10.0, "-", "Coulomb friction coefficient (nitsche only)")
 
 
+class StressNorm(Io):
+    """A smooth measure of the highest von Mises stress on ``patch``: its mean of power ``power``,
+    ``(integral of von_mises^power / size of the patch)^(1 / power)``.
+
+    It lies below the highest stress and tends to it with a growing power. Unlike the highest
+    stress it has a derivative, so an optimisation with gradients can use it."""
+
+    patch: str
+    power: float = Var(40.0, 2.0, 200.0, "-", "the higher, the closer to the highest stress")
+
+
 class MechanicalSettings(Io):
     """Linear (thermo)elasticity, small strain. 2D meshes are plane strain or plane stress.
 
@@ -353,6 +365,9 @@ class MechanicalSettings(Io):
     #: contact pairs between patches, solved by active-set iterations (quasi-static only)
     contact: list[Contact] = Field(default_factory=list)
     contact_iterations: int = Field(50, ge=1, le=1000)
+    #: the stress to differentiate with respect to the mesh nodes, written with the results to
+    #: ``shape_gradient.npz`` (``neofoam_fem.sensitivity``)
+    shape_gradient: Optional[StressNorm] = None
 
     @model_validator(mode="after")
     def _check_contact(self) -> "MechanicalSettings":

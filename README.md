@@ -22,6 +22,7 @@ pixi run cold-plate        # examples/cold_plate_solid, every step under a 6 GB 
 | `mesh` | `SolidMesh` (dolfinx mesh + named patches), generated meshes, gmsh `.msh` (physical groups = patches), `step_to_msh` (STEP from FreeCAD via gmsh/OCC) |
 | `solid` | `SolidRegion`: `ThermalProblem` (Lagrange P_k, backward Euler or steady), `MechanicalProblem` (vector P_k; 3D, plane strain/stress; quasi-static or generalized-alpha dynamics; LU or CG+GAMG with rigid body near-null space), `von_mises()`, coupling views `ThermalInterface`/`MechanicalInterface`, `ResultWriter` (VTX) |
 | `mapping` | `NearestNeighbour` (the stack's mapping), `Projection` (lumped L2 projection of face data onto P1 patch nodes, conservative), `conservative_forces`, `SurfaceMesh` |
+| `sensitivity` | the shape gradient: how a smooth peak stress on a patch (`mechanical.shape_gradient: {patch, power}`) changes with every mesh node, by automatic differentiation and one adjoint solve; written to `results/shape_gradient.npz` |
 | `region` | `fenicsxSolid`, the NeoFOAM region solver (multiRun), its `@coupled` ports |
 | `plugin`, `solver`, `cli` | entry points, `neofoam-fem` CLI |
 | `discipline` | `@solid_case`: a solid case as a GEMSEO discipline (each sample in a fresh process, cached run dirs, peak memory logged) |

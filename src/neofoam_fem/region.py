@@ -30,7 +30,8 @@ Case files of a region ``<r>`` (``<r>`` empty for a single-region case)::
     system/controlDict.yaml        the case's time control (multiRun: also participants)
     constant/<r>/solid.yaml        a :class:`neofoam_fem.io.SolidCase`
 
-Results go to ``results/<r>/solid.vtkhdf`` (T, D, von Mises), through NeoN's ``neon.vtkhdf``.
+Results go to ``results/<r>/solid.vtkhdf`` (T, D, von Mises), through NeoN's ``neon.vtkhdf``, and
+the mechanical problem's ``shape_gradient`` to ``results/<r>/shape_gradient.npz``.
 
 NeoFOAM's solver registry resolves ``fenicsxSolid`` through this package's
 ``neofoam.region_solvers`` entry point.
@@ -211,6 +212,11 @@ class SolidModel:
         if self._writer is None:
             self._writer = _VtkHdfOutput(self.region, self._results)
         self._writer.write(time)
+        mechanical = self.region.case.mechanical
+        if mechanical is not None and mechanical.shape_gradient is not None:
+            from neofoam_fem.sensitivity import write_shape_gradient
+
+            write_shape_gradient(self.region, self._results.with_name("shape_gradient.npz"))
 
 
 class _VtkHdfOutput:
