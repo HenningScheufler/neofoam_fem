@@ -150,6 +150,7 @@ def solve_adjoint(ctx: Context, solid: Model[SolidModel], gradients: Model[Gradi
         return
     for name in gradients.names:
         value, arrays = gradients.compute(name)
-        path = solid.results / "gradients" / f"{name}.npz"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        np.savez(path, value=value, **arrays)
+        if solid.region.comm.rank == 0:  # the arrays are complete on every process
+            path = solid.results / "gradients" / f"{name}.npz"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            np.savez(path, value=value, **arrays)

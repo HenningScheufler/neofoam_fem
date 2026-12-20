@@ -328,5 +328,11 @@ def write_output(self: Any, ctx: Context) -> None:
 
 def run(region: Optional[str] = None) -> Context:
     """Run a fenicsxSolid case (or one region of it) in the working directory with the
-    framework time loop of ``system/controlDict.yaml``; the final Context."""
-    return fenicsxSolid.instantiate(region=region, mesh_region=region or "region0").run()
+    framework time loop of ``system/controlDict.yaml``; the final Context.
+
+    An error on one of several processes ends them all: the others would wait for it forever."""
+    try:
+        return fenicsxSolid.instantiate(region=region, mesh_region=region or "region0").run()
+    except Exception:
+        _mpi.abort_if_parallel()
+        raise

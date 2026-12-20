@@ -244,7 +244,8 @@ class SolidReaction(Source):
         dofs = fem.locate_dofs_topological(
             mech.V, msh.topology.dim - 1, region.mesh.facets(self.patch)
         )
-        force = residual.reshape(-1, gdim)[dofs].sum(axis=0)
+        # every process holds the share of its own cells
+        force = region.comm.allreduce(residual.reshape(-1, gdim)[dofs].sum(axis=0))
         value = np.pad(force, (0, 3 - gdim))
         return AggregatedDataSet(
             name=f"reaction_{self.patch}", values=[AggregatedData(value=value)]

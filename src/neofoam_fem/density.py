@@ -18,7 +18,7 @@ from typing import Any
 import numpy as np
 import ufl
 from dolfinx import fem
-from dolfinx import mesh as dmesh
+from mpi4py import MPI
 from scipy.sparse import csr_matrix, diags
 from scipy.spatial import cKDTree
 
@@ -29,28 +29,41 @@ __all__ = ["CellDensity"]
 
 
 class CellDensity:
-    """The density of *settings* on the cells of *mesh*, read from *path*."""
+    """The density of *settings* on the cells of *mesh*, read from *path*.
+
+    On several processes each one filters its own cells over those of all, so the filter reaches
+    across the borders of the partition and gives what one process gives."""
 
     def __init__(self, mesh: SolidMesh, settings: Density, path: Path) -> None:
-        if mesh.mesh.comm.size > 1:
-            raise ValueError("a density per cell does not support several processes")
-        self._order = mesh.cells_in_file()
-        values = _read(path, len(self._order))
+        self._comm = mesh.mesh.comm
         self._space = fem.functionspace(mesh.mesh, ("DG", 0))
-        self._filter = _filter(self._space, settings.filter_radius)
+        dofs = self._space.dofmap
+        self._n_owned = dofs.index_map.size_local
+        in_file = np.empty(self._n_owned, dtype=np.int64)
+        in_file[dofs.list[: self._n_owned, 0]] = mesh.cells_in_file()[: self._n_owned]
+        n_cells = dofs.index_map.size_global
+        values = _read(path, n_cells)
+        self._filter = _filter(self._space, settings.filter_radius, in_file, n_cells)
         #: the filtered density, piecewise constant
         self.filtered = fem.Function(self._space, name="density")
-        self.filtered.x.array[:] = self._filter @ values[self._order]
+        self.filtered.x.array[: self._n_owned] = self._filter @ values
+        self.filtered.x.scatter_forward()
         lowest = settings.min_stiffness
         #: the stiffness relative to the full material
         self.stiffness: Any = lowest + (1 - lowest) * self.filtered**settings.penalty
 
     def derivative(self, functional: Any) -> np.ndarray:
-        """The derivative of *functional* by the values of the file, in the file's order."""
+        """The derivative of *functional* by the values of the file, in the file's order; all of
+        it on every process."""
         form = ufl.derivative(functional, self.filtered, ufl.TestFunction(self._space))
-        derivative = np.empty(len(self._order))
-        derivative[self._order] = self._filter.T @ fem.assemble_vector(fem.form(form)).array
-        return derivative
+        by_filtered = fem.assemble_vector(fem.form(form)).array[: self._n_owned]
+        return _sum(self._comm, self._filter.T @ by_filtered)
+
+
+def _sum(comm: MPI.Comm, array: np.ndarray) -> np.ndarray:
+    total = np.empty_like(array)
+    comm.Allreduce(array, total)
+    return total
 
 
 def _read(path: Path, n_cells: int) -> np.ndarray:
@@ -62,15 +75,20 @@ def _read(path: Path, n_cells: int) -> np.ndarray:
     return np.asarray(values, dtype=float)
 
 
-def _filter(space: fem.FunctionSpace, radius: float) -> csr_matrix:
-    """The matrix from the cells' values to their filtered values."""
-    msh = space.mesh
-    volumes = fem.assemble_vector(fem.form(ufl.TestFunction(space) * ufl.dx)).array
-    n = len(volumes)
+def _filter(
+    space: fem.FunctionSpace, radius: float, in_file: np.ndarray, n_cells: int
+) -> csr_matrix:
+    """The matrix from the values of the file to the filtered values of this process's cells,
+    which are at *in_file* in the file."""
+    n = len(in_file)
     if radius == 0.0:
-        return diags(np.ones(n), format="csr")
-    tree = cKDTree(dmesh.compute_midpoints(msh, msh.topology.dim, np.arange(n, dtype=np.int32)))
-    pairs = tree.sparse_distance_matrix(tree, radius, output_type="ndarray")
+        return csr_matrix((np.ones(n), (np.arange(n), in_file)), shape=(n, n_cells))
+    centres, volumes = np.zeros((n_cells, 3)), np.zeros(n_cells)
+    centres[in_file] = space.tabulate_dof_coordinates()[:n]
+    volumes[in_file] = fem.assemble_vector(fem.form(ufl.TestFunction(space) * ufl.dx)).array[:n]
+    centres, volumes = _sum(space.mesh.comm, centres), _sum(space.mesh.comm, volumes)
+    tree, own = cKDTree(centres), cKDTree(centres[in_file])
+    pairs = own.sparse_distance_matrix(tree, radius, output_type="ndarray")
     weights = (radius - pairs["v"]) * volumes[pairs["j"]]
-    matrix = csr_matrix((weights, (pairs["i"], pairs["j"])), shape=(n, n))
+    matrix = csr_matrix((weights, (pairs["i"], pairs["j"])), shape=(n, n_cells))
     return diags(1.0 / np.asarray(matrix.sum(axis=1)).ravel()) @ matrix
