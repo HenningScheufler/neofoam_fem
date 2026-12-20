@@ -365,9 +365,6 @@ class MechanicalSettings(Io):
     #: contact pairs between patches, solved by active-set iterations (quasi-static only)
     contact: list[Contact] = Field(default_factory=list)
     contact_iterations: int = Field(50, ge=1, le=1000)
-    #: the stress to differentiate with respect to the mesh nodes, written with the results to
-    #: ``shape_gradient.npz`` (``neofoam_fem.sensitivity``)
-    shape_gradient: Optional[StressNorm] = None
 
     @model_validator(mode="after")
     def _check_contact(self) -> "MechanicalSettings":

@@ -11,19 +11,18 @@ design variable for the derivative with respect to that variable::
 
 from __future__ import annotations
 
-from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Optional
 
 import numpy as np
 import ufl
 from dolfinx import fem
 
-from neofoam_fem.io import StressNorm
+from neofoam_fem.io import CoupledForce, StressNorm
 
 if TYPE_CHECKING:
     from neofoam_fem.solid import MechanicalProblem, SolidRegion
 
-__all__ = ["stress_norm_gradient", "write_shape_gradient"]
+__all__ = ["check", "stress_norm_gradient"]
 
 #: FEniCS would choose the degree by the power, and so use hundreds of points per facet
 _QUADRATURE = {"quadrature_degree": 10}
@@ -59,24 +58,17 @@ def stress_norm_gradient(
     return value, _node_derivative(region, norm + residual)
 
 
-def write_shape_gradient(region: SolidRegion, path: Path) -> None:
-    """Write the case's ``shape_gradient`` to *path* (``.npz``: ``value``, ``gradient``)."""
-    problem = region.mechanical
-    if problem is None or problem.settings.shape_gradient is None:
-        raise ValueError("the case has no mechanical shape_gradient")
-    value, gradient = stress_norm_gradient(problem, problem.settings.shape_gradient)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    np.savez(path, value=value, gradient=gradient)
-
-
-def check(problem: MechanicalProblem) -> None:
+def check(problem: Optional[MechanicalProblem]) -> None:
     """Raise if the gradient of *problem* would be wrong, as it leaves out part of the model."""
+    if problem is None:
+        raise ValueError("the shape gradient needs a mechanical problem")
     region, settings = problem.region, problem.settings
     unsupported = {
         "several processes": region.comm.size > 1,
         "contact": bool(settings.contact),
         "dynamics": settings.dynamic,
         "a thermal problem": region.thermal is not None,
+        "a coupled force": any(isinstance(bc, CoupledForce) for bc in settings.patches.values()),
     }
     if found := [name for name, present in unsupported.items() if present]:
         raise ValueError(f"the shape gradient does not support {' and '.join(found)}")

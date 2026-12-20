@@ -29,9 +29,11 @@ Case files of a region ``<r>`` (``<r>`` empty for a single-region case)::
 
     system/controlDict.yaml        the case's time control (multiRun: also participants)
     constant/<r>/solid.yaml        a :class:`neofoam_fem.io.SolidCase`
+    system/<r>/adjoint.yaml        optional: the shape gradient (:mod:`neofoam_fem.adjoint`)
 
-Results go to ``results/<r>/solid.vtkhdf`` (T, D, von Mises), through NeoN's ``neon.vtkhdf``, and
-the mechanical problem's ``shape_gradient`` to ``results/<r>/shape_gradient.npz``.
+Results go to ``results/<r>/solid.vtkhdf`` (T, D, von Mises), through NeoN's ``neon.vtkhdf``.
+An optional model (:mod:`neofoam_fem.models`) is switched on by its file and adds its operations
+to the time loop.
 
 NeoFOAM's solver registry resolves ``fenicsxSolid`` through this package's
 ``neofoam.region_solvers`` entry point.
@@ -64,10 +66,12 @@ from neofoam.postprocess import PostProcessConfig, postProcess
 from neofoam.solver.regions import NearWallTemperature, WallDisplacement, WallTraction
 
 from neofoam_fem import _mpi
+from neofoam_fem import adjoint as _adjoint  # noqa: F401  # registers the model
 from neofoam_fem import (
     postprocess as _postprocess,  # noqa: F401  # registers the solid sources
 )
 from neofoam_fem.io import CoupledConduction, CoupledForce, SolidCase
+from neofoam_fem.models import fenicsxSolidModel
 
 __all__ = [
     "ControlDictConfig",
@@ -199,7 +203,8 @@ class SolidModel:
         from neofoam_fem.solid import SolidRegion  # dolfinx only here
 
         self.region = SolidRegion(case, case_dir=case_dir)
-        self._results = case_dir / "results" / (region or "") / "solid.vtkhdf"
+        #: the folder of the region's results
+        self.results = case_dir / "results" / (region or "")
         self._writer: Optional[_VtkHdfOutput] = None
 
     def start_step(self) -> None:
@@ -210,13 +215,8 @@ class SolidModel:
 
     def write(self, time: float) -> None:
         if self._writer is None:
-            self._writer = _VtkHdfOutput(self.region, self._results)
+            self._writer = _VtkHdfOutput(self.region, self.results / "solid.vtkhdf")
         self._writer.write(time)
-        mechanical = self.region.case.mechanical
-        if mechanical is not None and mechanical.shape_gradient is not None:
-            from neofoam_fem.sensitivity import write_shape_gradient
-
-            write_shape_gradient(self.region, self._results.with_name("shape_gradient.npz"))
 
 
 class _VtkHdfOutput:
@@ -290,7 +290,10 @@ def create_init(case_dir: Optional[Path] = None, region: Optional[str] = None) -
         # the region's tables (system/<region>/postProcess.yaml), stepped last
         post = postProcess.instantiate(resolved_case_dir, "main", mesh_region=region or "region0")
         return LoadResult(
-            core_models=[loop, load_case(resolved_case_dir, region), post], optional_models=[]
+            core_models=[loop, load_case(resolved_case_dir, region), post],
+            optional_models=fenicsxSolid.detect_optional_models(
+                resolved_case_dir, region or "region0"
+            ),
         )
 
     @spec_builder.build
@@ -324,6 +327,9 @@ def create_init(case_dir: Optional[Path] = None, region: Optional[str] = None) -
                     depends_on=["models.solid"],
                 )
             )
+        builder.add_optional_models(optional_models)
+        for optional in optional_models:
+            builder.add_model(optional.spec.name, optional)
         return builder.build()
 
     return StagedInitRunner(spec_builder.finalize(), region=region)
@@ -333,6 +339,7 @@ fenicsxSolid = Solver("fenicsxSolid")
 fenicsxSolid.config(ControlDictConfig)
 fenicsxSolid.config(SolidCaseConfig)
 fenicsxSolid.config(PostProcessConfig)  # in-situ tables (system/postProcess.yaml)
+fenicsxSolid.models(fenicsxSolidModel)  # optional: each switched on by its own file
 fenicsxSolid.on_instantiate = _mpi.start
 
 
@@ -343,6 +350,7 @@ def initialize(self: Any) -> Context:
     ctx = init.run()
     _mpi.release_at_exit(ctx)
     self.core_models = init.core_models
+    self.optional_models = init.optional_models
     ports = coupled_ports(ctx.models["solid"].region) if self.coupling is not None else {}
     ctx.models["coupling"] = Participant(self.coupling, SolidGeometry(ports))
     for patch, port in ports.items():
@@ -353,7 +361,7 @@ def initialize(self: Any) -> Context:
 @fenicsxSolid.execution_graph_step
 def execution_graph(self: Any, ctx: Context) -> tuple[StepBuilder, Operations]:
     """The time loop: start step -> solve (T, then D; wrapped by a coupling loop) -> write ->
-    the postProcess tables."""
+    the postProcess tables; the optional models place their operations themselves."""
     loop_ops = Operations(ctx.models["solutionLoop"].operations)
     post_ops = Operations(core_model(self.state, "postProcess").operations)
     builder = StepBuilder()
@@ -370,7 +378,10 @@ def execution_graph(self: Any, ctx: Context) -> tuple[StepBuilder, Operations]:
         # pure readers, last: a CSV row and the results just written agree
         for op in post_ops:
             time_builder.step(op)
-    return builder, Operations()
+    model_ops = Operations()
+    for optional in self.optional_models:
+        model_ops.add(optional.operations)
+    return builder, model_ops
 
 
 @fenicsxSolid.operation(schedule=Schedule(first=True))
