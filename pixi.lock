@@ -463,6 +463,7 @@ environments:
       - pypi: https://files.pythonhosted.org/packages/e7/e7/80988e32bf6f73919a113473a604f5a8f09094de312b9d52b79c2df7612b/jupyter_core-5.9.1-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/f0/f0/df73f6abc9b5910e43612ae28c7b6f666af80c4edd46a216ef47599ab6cb/snakemake_interface_report_plugins-1.3.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/f3/6a/0fa5bfa0587d7d9285b6d07bfbd1b27bd73cfd934119bd58998e77550c4d/platformdirs-4.16.0-py3-none-any.whl
+      - pypi: https://files.pythonhosted.org/packages/f6/00/7faa8e698b63bcb005356ec0928982a0bf6c6b8466bacc295845f0cd1d2a/gemseo_mma-4.0.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/f8/5c/e226de133afd8bb267ec27eead9ae3d784b95b39a287ed404caab39a5f50/genson-1.3.0-py3-none-any.whl
 packages:
 - conda: https://conda.anaconda.org/conda-forge/linux-64/_openmp_mutex-4.5-20_gnu.conda
@@ -7703,6 +7704,15 @@ packages:
   version: 4.16.0
   sha256: b1e850499b77dd0c1d949a34c72f54efa964c59e66eb94bcc9ea05ceeb33dc18
   requires_python: '>=3.11'
+- pypi: https://files.pythonhosted.org/packages/f6/00/7faa8e698b63bcb005356ec0928982a0bf6c6b8466bacc295845f0cd1d2a/gemseo_mma-4.0.0-py3-none-any.whl
+  name: gemseo-mma
+  version: 4.0.0
+  sha256: 64984ba4613af70cd6b132a5891f96ed00f0695a02debb8a8b7ff739d3e4d0bb
+  requires_dist:
+  - gemseo[all]>=6.3,<7
+  - numpy
+  - scipy
+  requires_python: '>=3.10,<3.14'
 - pypi: https://files.pythonhosted.org/packages/f8/5c/e226de133afd8bb267ec27eead9ae3d784b95b39a287ed404caab39a5f50/genson-1.3.0-py3-none-any.whl
   name: genson
   version: 1.3.0

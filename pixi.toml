@@ -56,8 +56,15 @@ libxml2-devel = "*"
 nanobind = ">=3.0.1,<3.1"
 # GEMSEO 7 breaks the Discipline API used here (as neofoam_mdao)
 gemseo = ">=6.3,<7"
+# the optimiser MMA for GEMSEO (topology optimisation)
+gemseo-mma = "==4.0.0"
 # runs NeoFOAM studies (neofoam.tooling.study), as neofoam_tutorials' mechanics benchmarks
 snakemake = ">=9.27.1,<10"
+
+# gemseo-mma asks for gemseo[all]: a dozen more packages and an older pillow, none of which MMA
+# uses
+[pypi-options.dependency-overrides]
+gemseo = ">=6.3,<7"
 
 [tasks]
 # Installing the package is what registers its entry points with neofoam.
