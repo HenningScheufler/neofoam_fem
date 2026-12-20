@@ -10,7 +10,7 @@ models with units and limits, a GEMSEO discipline wrapper.
 ```bash
 pixi install
 pixi run install-neofoam   # clones NeoFOAM simplify-mp/9-precice-fsi into ext/NeoFOAM-simplify-mp, builds it into build/neofoam-simplify-mp
-pixi run test              # 138 tests
+pixi run test              # 146 tests
 pixi run cold-plate        # examples/cold_plate_solid, every step under a 6 GB memory cap
 ```
 
@@ -26,6 +26,7 @@ pixi run cold-plate        # examples/cold_plate_solid, every step under a 6 GB 
 | `density` | a material density per cell for topology optimisation, `mechanical.density` in `solid.yaml` (`file`, `penalty`, `min_stiffness`, `filter_radius`): SIMP stiffness and density filter; also on several processes (`mpirun -n 4 neofoam solver fenicsxsolid`, with `linear_solver: iterative` for large meshes) |
 | `sensitivity` | how an objective (peak stress on a patch, compliance, volume fraction) changes with every mesh node and every cell's density, by automatic differentiation and one adjoint solve |
 | `adjoint` | the optional model that runs it in `fenicsxSolid`: switched on by the list `gradients:` of `system/<region>/adjoint.yaml`, each entry written to `results/<region>/gradients/<name>.npz` (`value`, `nodes`, `density`); the table source `solidObjective` gives its value |
+| `refinement` | the optional model switched on by `system/<region>/refinement.yaml`: solve, remesh the CAD file finer where the stress on a patch peaks, keep the patches, solve again until the peak settles; `refinement/report.json` |
 | `models` | the family of `fenicsxSolid`'s optional models; NeoFOAM detects, builds and injects them from the case files |
 | `region` | `fenicsxSolid`, the NeoFOAM region solver (multiRun), its `@coupled` ports |
 | `plugin`, `solver`, `cli` | entry points, `neofoam-fem` CLI |
@@ -93,6 +94,8 @@ oversubscribed the cores in coupled runs: 2 min 21 s vs 44 s).
 | slab under a constant flux | Carslaw and Jaeger, series | < 2e-3 relative |
 | flux falling to zero and repeating, steps 0.25 s / 4 s | heat put in per stop | 1e-6 relative, on 1 and 4 processes |
 | heated slab held sideways, stress at the surface (`solidSurface`) | `-E alpha (T - T_ref) / (1 - nu)` | 1.3 MPa of 270 MPa, falls with the square of the cell size |
+| refinement, plate with a hole in tension | Kirsch, `3 sigma` | 5 %; patches kept, hole nodes on the cylinder, 1 = 4 processes |
+| refinement, clamped next to the hole | grows with every mesh | reported as a warning |
 | free thermal expansion (3D) | `u = alpha dT x`, sigma = 0 | 1e-12 m, vm < 1e-6 E alpha dT |
 | axially restrained bar (3D; 2D plane stress/strain) | `sigma = -E alpha dT` (`/(1-nu)` plane strain) | 1e-9 relative |
 | cantilever, tip load (3D Q2 hex) | Euler-Bernoulli `PL^3/3EI` | -0.37 % |
