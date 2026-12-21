@@ -10,6 +10,7 @@ from pydantic import AliasChoices, Field
 
 from neofoam_fem.field_io import FieldIO, UniformData
 from neofoam_fem.io import Io, MechanicalBC, SolidCase, ThermalBC, TimeFactor
+from neofoam_fem.numerics import FemNumerics
 
 PetscValue = str | int | float | bool
 
@@ -33,6 +34,7 @@ class MechanicalNumerics(Numerics):
 
 
 class NumericsConfig(Io):
+    fem: FemNumerics | None = None
     thermal: ThermalNumerics | None = None
     mechanical: MechanicalNumerics | None = None
 

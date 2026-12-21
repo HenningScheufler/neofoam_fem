@@ -27,7 +27,7 @@ class SolidModel:
         from neofoam_fem.case_config import read_yaml  # noqa: PLC0415
         from neofoam_fem.solid import SolidRegion  # dolfinx only here  # noqa: PLC0415
 
-        self.region = SolidRegion(case, case_dir=case_dir)
+        self.region = SolidRegion(case, case_dir=case_dir, region=region)
         #: the folder of the region's results
         self.results = case_dir / "results" / (region or "")
 

@@ -79,15 +79,17 @@ def test_mcp_writes_a_gmsh_case(tmp_path: Path) -> None:
 
 
 def test_mcp_fem_numerics(tmp_path: Path) -> None:
-    from neofoam.mcp import tools
+    from neofoam.mcp import tools  # noqa: PLC0415
 
-    from neofoam_fem.numerics import FemNumerics
+    from neofoam_fem.numerics import FemNumerics  # noqa: PLC0415
 
     solver = _solver()
     key = "fem_numerics_config"
     assert {c.name: c.file for c in tools.list_configs(solver)}[key] == "system/numerics.yaml"
     schema = tools.config_schema(solver, key).json_schema
-    assert {"PetscSettings", "GinkgoSettings", "Multigrid", "PgmCoarsening", "Gamg"} <= set(schema["$defs"])
+    assert {"PetscSettings", "GinkgoSettings", "Multigrid", "PgmCoarsening", "Gamg"} <= set(
+        schema["$defs"]
+    )
     fem = {
         "thermal": {
             "backend": "ginkgo",
@@ -108,3 +110,32 @@ def test_mcp_fem_numerics(tmp_path: Path) -> None:
     }
     tools.save_case(solver, {key: {"fem": fem}}, str(tmp_path))
     assert FemNumerics.load(tmp_path) == FemNumerics.model_validate(fem)
+
+
+def test_mcp_solver_options_share_split_case_numerics(tmp_path: Path) -> None:
+    from shutil import copytree  # noqa: PLC0415
+
+    from neofoam.mcp import tools  # noqa: PLC0415
+
+    from neofoam_fem.numerics import FemNumerics, GinkgoSettings  # noqa: PLC0415
+    from neofoam_fem.region import load_case  # noqa: PLC0415
+
+    example = Path(__file__).resolve().parents[1] / "examples/thermal_plate"
+    case_dir = copytree(example, tmp_path / "plate")
+    solver = _solver()
+
+    tools.save_case(
+        solver,
+        {
+            "fem_numerics_config": {
+                "thermal": {"degree": 1},
+                "fem": {"thermal": {"backend": "ginkgo", "solver": "cg"}},
+            }
+        },
+        str(case_dir),
+    )
+
+    case = load_case(case_dir)
+    assert case.thermal is not None
+    assert case.thermal.degree == 1
+    assert isinstance(FemNumerics.load(case_dir).thermal, GinkgoSettings)

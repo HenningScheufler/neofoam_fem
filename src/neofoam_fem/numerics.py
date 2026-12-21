@@ -1,10 +1,12 @@
 """FEM linear solver settings from the shared case numerics file."""
 
 from pathlib import Path
-from typing import Literal, Optional
+from typing import Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+PetscOptions = dict[str, str | int | float | bool]
 
 
 class IterationControls(BaseModel):
@@ -20,7 +22,7 @@ class Gamg(BaseModel, extra="forbid"):
     threshold: float | None = Field(None, ge=0, lt=1)
     agg_nsmooths: int | None = Field(None, ge=0)
 
-    def options(self) -> dict:
+    def options(self) -> PetscOptions:
         return {
             key: value
             for key, value in {
@@ -38,27 +40,35 @@ class PetscSettings(IterationControls):
     preconditioner: Literal["jacobi", "none", "gamg"] | Gamg | None = None
 
     @model_validator(mode="after")
-    def check_lu(self):
+    def check_lu(self) -> "PetscSettings":
         if self.solver == "lu" and self.preconditioner:
             raise ValueError("LU does not accept an iterative preconditioner")
         return self
 
-    def options(self, fallback: dict) -> dict:
+    def options(self, fallback: PetscOptions) -> PetscOptions:
         if self.solver == "lu":
             return dict(ksp_type="preonly", pc_type="lu", pc_factor_mat_solver_type="mumps")
-        if not self.solver and not self.preconditioner and fallback["pc_type"] == "lu":
-            return fallback
         if not self.solver and not self.preconditioner:
-            return {**fallback, "ksp_rtol": self.rtol, "ksp_max_it": self.max_iterations}
-        gamg = self.preconditioner if isinstance(self.preconditioner, Gamg) else None
-        pc = "gamg" if gamg else self.preconditioner or "gamg"
+            options = fallback.copy()
+            if "rtol" in self.model_fields_set:
+                options["ksp_rtol"] = self.rtol
+            if "max_iterations" in self.model_fields_set:
+                options["ksp_max_it"] = self.max_iterations
+            return options
+        preconditioner = self.preconditioner
+        if isinstance(preconditioner, Gamg):
+            pc = "gamg"
+            overrides = preconditioner.options()
+        else:
+            pc = preconditioner or "gamg"
+            overrides = {}
         return {
             **(fallback if pc == "gamg" and fallback["pc_type"] == pc else {}),
             "ksp_type": self.solver or "cg",
             "ksp_norm_type": "unpreconditioned",
             "ksp_pc_side": "right" if self.solver in ("gmres", "bcgs") else "left",
             "pc_type": pc,
-            **(gamg.options() if gamg else {}),
+            **overrides,
             "ksp_rtol": self.rtol,
             "ksp_max_it": self.max_iterations,
             "ksp_error_if_not_converged": True,
@@ -105,15 +115,27 @@ class FemNumerics(BaseModel):
     mechanical: LinearSolverSettings = Field(default_factory=PetscSettings)
 
     @classmethod
-    def load(cls, case_dir: Optional[Path]) -> "FemNumerics":
+    def load(cls, case_dir: Path | None, region: str | None = None) -> "FemNumerics":
         if case_dir is None:
             return cls()
-        path = case_dir / "system" / "numerics.yaml"
-        if not path.is_file():
-            return cls()
-        data = yaml.safe_load(path.read_text(encoding="utf-8"))
-        if data is None:
-            return cls()
-        if not isinstance(data, dict):
-            raise ValueError(f"{path} must contain a mapping")
-        return cls.model_validate(data.get("fem", {}))
+        base = case_dir / "system"
+        paths = [base / "numerics.yaml"]
+        if region and region != "region0":
+            paths.append(base / region / "numerics.yaml")
+        settings = cls()
+        for path in paths:
+            if not path.is_file():
+                continue
+            data = yaml.safe_load(path.read_text(encoding="utf-8"))
+            if data is None:
+                continue
+            if not isinstance(data, dict):
+                raise ValueError(f"{path} must contain a mapping")
+            section = data.get("fem")
+            if section is None:
+                continue
+            override = cls.model_validate(section)
+            settings = settings.model_copy(
+                update={field: getattr(override, field) for field in override.model_fields_set}
+            )
+        return settings

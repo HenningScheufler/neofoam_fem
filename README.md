@@ -235,7 +235,8 @@ and output defaults remain in effect.
 The default FEM backend is PETSc. Thermal problems use MUMPS LU and mechanical
 problems use the existing `linear_solver` selection in `solid.yaml`. To opt in
 for either physics, set its backend in the case's `system/numerics.yaml`.
-The FEM settings apply to all FEM regions in that case. Either block can be
+The top-level FEM settings apply to all regions. An optional `fem` block in
+`system/<region>/numerics.yaml` overrides them per physics. Either block can be
 omitted to keep its PETSc default.
 
 ```yaml
@@ -253,11 +254,13 @@ fem:
     preconditioner: gamg
 ```
 
-For MCP, use solver `fenicsxSolid` and config key `fem_numerics_config`
+For MCP, use solver `thermalSolid`, `elasticSolid`, or `thermoelasticSolid`
+and config key `fem_numerics_config`
 with the same `fem` mapping. This requires a multiphysics NeoFOAM installation
-with `neofoam.framework.coupling` and the registered Ginkgo solver models.
-The MCP adapter validates the supported subset against those models.
+with `neofoam.framework.coupling`.
 Standalone solves use the FEM schema without importing OpenFOAM.
+The `fem` block can share the file with the split-case `thermal` and
+`mechanical` discretization blocks.
 
 * PETSc accepts `lu` (MUMPS, omit the preconditioner), `cg`, `gmres` and
   `bcgs` (BiCGSTAB). Iterative choices accept `none`, `jacobi` and `gamg`.

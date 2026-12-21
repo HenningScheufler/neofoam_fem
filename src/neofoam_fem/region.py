@@ -72,6 +72,7 @@ from neofoam_fem import adjoint as _adjoint  # noqa: F401  # registers the model
 from neofoam_fem import (
     postprocess as _postprocess,  # also registers the solid sources
 )
+from neofoam_fem.case_config import NumericsConfig, load_split_case, read_yaml
 from neofoam_fem.field_io import FieldIO
 from neofoam_fem.io import CoupledConduction, CoupledForce, SolidCase
 from neofoam_fem.models import solidFEMModel
@@ -111,17 +112,23 @@ class SolidCaseConfig(SolidCase, BaseConfig):  # type: ignore[misc]
     ``validate_case``) author it like any other solver's files."""
 
 
+@IOStrategy(YAML("system/numerics.yaml"))
+class FemNumericsConfig(NumericsConfig, BaseConfig, extra="allow"):  # type: ignore[misc]
+    """Discretization and optional PETSc or Ginkgo settings for FEM regions."""
+
+
 def case_file(case_dir: Path, region: Optional[str]) -> Path:
     return case_dir / "constant" / (region or "") / CASE_FILE
 
 
 def load_case(case_dir: Path = Path("."), region: Optional[str] = None) -> SolidCase:
     """The region's :class:`SolidCase` from ``constant/<region>/solid.yaml``."""
-    from neofoam_fem.case_config import load_split_case  # noqa: PLC0415
-
     config_region = "" if region is None or region == "region0" else region
-    if (case_dir / "system" / config_region / "numerics.yaml").is_file():
-        return load_split_case(case_dir, region)
+    numerics_path = case_dir / "system" / config_region / "numerics.yaml"
+    if numerics_path.is_file():
+        numerics = read_yaml(numerics_path) or {}
+        if "fem" not in numerics or {"thermal", "mechanical"} & numerics.keys():
+            return load_split_case(case_dir, region)
     path = case_file(case_dir, region)
     if not path.is_file():
         raise FileNotFoundError(f"solidFEM needs {path}")
@@ -291,6 +298,7 @@ def create_init(
 solidFEM = Solver("thermoelasticSolid")
 solidFEM.config(ControlDictConfig)
 solidFEM.config(SolidCaseConfig)
+solidFEM.config(FemNumericsConfig)
 solidFEM.config(PostProcessConfig)  # in-situ tables (system/postProcess.yaml)
 solidFEM.models(solidFEMModel)  # optional: each switched on by its own file
 solidFEM.on_instantiate = _mpi.start
@@ -393,6 +401,7 @@ def configure_solver(
 ) -> None:
     spec.config(ControlDictConfig)
     spec.config(config)
+    spec.config(FemNumericsConfig)
     spec.config(PostProcessConfig)
     spec.models(model_family)
     spec.on_instantiate = _mpi.start

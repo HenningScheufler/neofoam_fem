@@ -15,13 +15,13 @@ for variable in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "
     if os.environ.get(variable) != "1":
         raise SystemExit(f"Set {variable}=1 before launch")
 
-import numpy as np
-from petsc4py import PETSc
+import numpy as np  # noqa: E402
+from petsc4py import PETSc  # noqa: E402
 
-from neofoam_fem._ginkgo import GinkgoPC
-from neofoam_fem.io import SolidCase
-from neofoam_fem.numerics import Gamg, GinkgoSettings
-from neofoam_fem.solid import SolidRegion
+from neofoam_fem._ginkgo import GinkgoPC  # noqa: E402
+from neofoam_fem.io import SolidCase  # noqa: E402
+from neofoam_fem.numerics import Gamg, GinkgoSettings  # noqa: E402
+from neofoam_fem.solid import SolidRegion  # noqa: E402
 
 
 def main():
@@ -32,14 +32,29 @@ def main():
     parser.add_argument("--coarse-rows", nargs="+", type=int, default=[64])
     parser.add_argument("--ginkgo-only", action="store_true")
     parser.add_argument("--amg-grid", action="store_true", help="Compare AMG tuning candidates")
-    parser.add_argument("--amg-finalists", action="store_true", help="Run the shortlisted AMG settings")
+    parser.add_argument(
+        "--amg-finalists", action="store_true", help="Run the shortlisted AMG settings"
+    )
     args = parser.parse_args()
     if PETSc.COMM_WORLD.size != 1:
         raise SystemExit("Run on one MPI rank")
     writer = csv.writer(sys.stdout)
     writer.writerow(
-        ["cells_per_axis", "unknowns", "nnz", "solver", "sample", "total_ms", "csr_ms",
-         "views_ms", "setup_ms", "apply_ms", "check_ms", "iterations", "relative_residual"]
+        [
+            "cells_per_axis",
+            "unknowns",
+            "nnz",
+            "solver",
+            "sample",
+            "total_ms",
+            "csr_ms",
+            "views_ms",
+            "setup_ms",
+            "apply_ms",
+            "check_ms",
+            "iterations",
+            "relative_residual",
+        ]
     )
     rng = random.Random(3)
     variants = [("ginkgo", "jacobi", "", {})] + [
@@ -58,9 +73,17 @@ def main():
         ]:
             if args.amg_finalists and name != "coarse128-F":
                 continue
-            variants.append(("ginkgo", "multigrid", name, {
-                "nCellsInCoarsestLevel": 128, **options,
-            }))
+            variants.append(
+                (
+                    "ginkgo",
+                    "multigrid",
+                    name,
+                    {
+                        "nCellsInCoarsestLevel": 128,
+                        **options,
+                    },
+                )
+            )
     if not args.ginkgo_only:
         variants += [("petsc", "jacobi", "", {}), ("petsc", "gamg", "", {})]
         if args.amg_grid or args.amg_finalists:
@@ -78,13 +101,18 @@ def main():
                 if not args.amg_finalists or name == "coarse1000"
             ]
     for count in args.mesh:
-        case = SolidCase.model_validate({
-            "mesh": {"type": "rectangle", "cells": [count, count]},
-            "thermal": {"source": 1e5, "patches": {
-                "xmin": {"type": "fixedTemperature", "T": 300},
-                "xmax": {"type": "fixedTemperature", "T": 400},
-            }},
-        })
+        case = SolidCase.model_validate(
+            {
+                "mesh": {"type": "rectangle", "cells": [count, count]},
+                "thermal": {
+                    "source": 1e5,
+                    "patches": {
+                        "xmin": {"type": "fixedTemperature", "T": 300},
+                        "xmax": {"type": "fixedTemperature", "T": 400},
+                    },
+                },
+            }
+        )
         region = SolidRegion(case)
         region.solve()
         problem = region.thermal._problem
@@ -100,10 +128,16 @@ def main():
                 start = perf_counter()
                 if backend == "ginkgo":
                     preconditioner = {"type": "Multigrid", **options} if options else pc
-                    solver = GinkgoPC(GinkgoSettings(
-                        backend="ginkgo", executor=args.executor, preconditioner=preconditioner,
-                        rtol=1e-8, max_iterations=4000,
-                    ), A.comm.tompi4py()).solver
+                    solver = GinkgoPC(
+                        GinkgoSettings(
+                            backend="ginkgo",
+                            executor=args.executor,
+                            preconditioner=preconditioner,
+                            rtol=1e-8,
+                            max_iterations=4000,
+                        ),
+                        A.comm.tompi4py(),
+                    ).solver
                     extract = perf_counter()
                     rows, cols, values = A.getValuesCSR()
                     rows = rows.astype(np.int32, copy=False)
@@ -149,11 +183,23 @@ def main():
                 if not rel <= 1e-8:
                     raise RuntimeError(f"{backend}/{pc} residual {rel}")
                 if trial >= 2:
-                    writer.writerow([
-                        count, A.size[0], nnz, label, trial - 1, total_ms, csr_ms,
-                        *(phases if backend == "ginkgo" else
-                          ["", phases[1] or "", phases[2] or "", "", phases[4]]), rel,
-                    ])
+                    writer.writerow(
+                        [
+                            count,
+                            A.size[0],
+                            nnz,
+                            label,
+                            trial - 1,
+                            total_ms,
+                            csr_ms,
+                            *(
+                                phases
+                                if backend == "ginkgo"
+                                else ["", phases[1] or "", phases[2] or "", "", phases[4]]
+                            ),
+                            rel,
+                        ]
+                    )
                     sys.stdout.flush()
         region.close()
 

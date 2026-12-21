@@ -58,6 +58,7 @@ from neofoam_fem.io import (
 )
 from neofoam_fem.mapping import SurfaceMesh
 from neofoam_fem.mesh import SolidMesh, create_mesh
+from neofoam_fem.numerics import FemNumerics, LinearSolverSettings, PetscOptions
 from neofoam_fem.time_steps import TimePhase, next_step
 
 __all__ = [
@@ -118,6 +119,45 @@ class _StepProblem(LinearProblem):
         # The runtime dispatcher also accepts a vector as its first argument.
         assign(self.x, self.u)  # type: ignore[arg-type]
         return self.u
+
+
+def _linear_problem(
+    a: Any,
+    L: Any,
+    bcs: list[Any],
+    u: fem.Function,
+    name: str,
+    petsc_options: PetscOptions,
+    settings: LinearSolverSettings,
+) -> _StepProblem:
+    prefix = f"nfm_{name}_{next(_COUNTER)}_"
+    if settings.backend == "petsc":
+        return _StepProblem(
+            a,
+            L,
+            bcs=bcs,
+            u=u,
+            petsc_options_prefix=prefix,
+            petsc_options=settings.options(petsc_options),
+        )
+
+    from neofoam_fem._ginkgo import GinkgoPC  # noqa: PLC0415
+
+    context = GinkgoPC(settings, u.function_space.mesh.comm)
+    problem = _StepProblem(
+        a,
+        L,
+        bcs=bcs,
+        u=u,
+        kind="aij",
+        petsc_options_prefix=prefix,
+        petsc_options={"ksp_type": "preonly", "ksp_error_if_not_converged": True},
+    )
+    problem.solver.setType("preonly")
+    pc = problem.solver.getPC()
+    pc.setType("python")
+    pc.setPythonContext(context)
+    return problem
 
 
 def _rigid_body_modes(V: fem.FunctionSpace) -> Any:
@@ -312,13 +352,14 @@ class ThermalProblem:
                 a += self.coupled_h * T * v * ds(tag)
                 L += self.coupled_h * self.coupled_T_sink * v * ds(tag)
                 self._flux_forms[name] = self.coupled_h * (self.coupled_T_sink - self.T) * ds(tag)
-        self._problem = _StepProblem(
+        self._problem = _linear_problem(
             a,
             L,
-            bcs=bcs,
-            u=self.T,
-            petsc_options_prefix=f"nfm_thermal_{next(_COUNTER)}_",
-            petsc_options=_LU | settings.petsc_options,
+            bcs,
+            self.T,
+            "thermal",
+            _LU | settings.petsc_options,
+            region.numerics.thermal,
         )
         self._interfaces: dict[str, ThermalInterface] = {}
 
@@ -579,15 +620,18 @@ class MechanicalProblem:
                 )
                 | settings.density_petsc_options
             )
-        self._problem = _StepProblem(
+        self._problem = _linear_problem(
             a,
             L,
-            bcs=bcs,
-            u=self.u,
-            petsc_options_prefix=f"nfm_mechanical_{next(_COUNTER)}_",
-            petsc_options=options,
+            bcs,
+            self.u,
+            "mechanical",
+            options,
+            region.numerics.mechanical,
         )
-        if iterative:
+        if region.numerics.mechanical.backend == "petsc" and (
+            iterative or self._problem.solver.getPC().getType() == "gamg"
+        ):
             self._problem.A.setNearNullSpace(_rigid_body_modes(self.V))
 
     # constitutive law ------------------------------------------------------------------------
@@ -774,8 +818,16 @@ class SolidRegion:
         mesh: Optional[SolidMesh] = None,
         comm: MPI.Comm = MPI.COMM_WORLD,
         case_dir: Optional[Path] = None,
+        region: str | None = None,
     ) -> None:
         self.case = case
+        self.numerics = FemNumerics.load(case_dir, region)
+        if (
+            case.mechanical
+            and case.mechanical.contact
+            and self.numerics.mechanical.backend == "ginkgo"
+        ):
+            raise ValueError("FEM mechanical contact requires the PETSc backend")
         self.comm = comm
         self._case_dir = case_dir or Path(".")
         if mesh is None:

@@ -1,19 +1,22 @@
 """Connect a serial DOLFINx LinearProblem to the optional Ginkgo CSR bridge."""
 
 import numpy as np
+from mpi4py import MPI
 from petsc4py import PETSc
 
 from neofoam_fem.numerics import GinkgoSettings, Jacobi, Multigrid
 
 
 class GinkgoPC:
-    def __init__(self, settings: GinkgoSettings, comm) -> None:
+    def __init__(self, settings: GinkgoSettings, comm: MPI.Comm) -> None:
         if comm.size != 1:
             raise ValueError("The FEM Ginkgo backend requires a single-rank mesh communicator")
         if np.dtype(PETSc.ScalarType) != np.dtype(np.float64):
             raise ValueError("The FEM Ginkgo backend requires real double-precision PETSc")
         try:
-            from _neofoam_fem_ginkgo import Solver
+            from _neofoam_fem_ginkgo import (  # type: ignore[import-not-found]  # noqa: PLC0415
+                Solver,
+            )
         except ImportError as exc:
             raise RuntimeError(
                 "The FEM Ginkgo backend requires the optional native/ginkgo bridge"
@@ -39,7 +42,7 @@ class GinkgoPC:
             mg.coarsening.skip_sorting,
         )
 
-    def apply(self, pc, rhs, solution) -> None:
+    def apply(self, pc: PETSc.PC, rhs: PETSc.Vec, solution: PETSc.Vec) -> None:
         matrix, _ = pc.getOperators()
         rows, cols, values = matrix.getValuesCSR()
         if max(matrix.getSize()[0], len(values)) > np.iinfo(np.int32).max:
