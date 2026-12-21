@@ -24,6 +24,11 @@ Ruff and file checks before commits. Run `pre-commit run --all-files` for the
 same check as CI. Keep imports local when they load optional backends, start MPI,
 or break import cycles.
 
+Run `pixi run type-check` for strict mypy on `src/`. The check blocks new
+diagnostics and tracks existing ones in `scripts/mypy-baseline.json`.
+When removing existing diagnostics, refresh the baseline with
+`pixi run type-check --update-baseline` and review its diff.
+
 ## Package
 
 | Module | Contents |

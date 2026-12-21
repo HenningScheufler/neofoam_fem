@@ -48,7 +48,7 @@ markers = [
 [tool.ruff]
 line-length = 100
 target-version = "py310"
-include = ["pyproject.toml", "src/**/*.py", "test/**/*.py", "examples/**/*.py"]
+include = ["pyproject.toml", "src/**/*.py", "test/**/*.py", "examples/**/*.py", "scripts/**/*.py"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I"]
@@ -56,3 +56,16 @@ extend-select = ["PLC0415"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["neofoam_fem"]
+
+[tool.mypy]
+python_version = "3.10"
+plugins = ["pydantic.mypy"]
+files = ["src"]
+mypy_path = ["src"]
+strict = true
+
+# Native bindings and optional integrations do not ship complete type information.
+[[tool.mypy.overrides]]
+module = ["dolfinx_contact.*", "gemseo.*", "gmsh", "neofoam.*", "neon.*", "scipy.*"]
+ignore_missing_imports = true
+follow_imports = "skip"

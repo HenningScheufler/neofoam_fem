@@ -15,3 +15,11 @@ repos:
       - id: ruff
         args: [--fix]
       - id: ruff-format
+  - repo: local
+    hooks:
+      - id: type-check
+        name: Strict mypy
+        entry: pixi run type-check
+        language: system
+        pass_filenames: false
+        files: '^(src/.*\.py|scripts/(check_types\.py|mypy-baseline\.json)|pyproject\.toml|pixi\.(toml|lock))$'
