@@ -13,7 +13,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 import numpy as np
 from dolfinx import mesh as dmesh
@@ -34,6 +34,8 @@ class SolidMesh:
     cell_tags: Optional[dmesh.MeshTags] = None
     #: named bodies (volume physical groups) -> cell tag
     volumes: dict[str, int] = field(default_factory=dict)
+    #: the position in the mesh file of each cell, in the order given to dolfinx (None: the same)
+    file_position: Optional[np.ndarray] = None
     _facets: dict[str, np.ndarray] = field(default_factory=dict, repr=False)
 
     @property
@@ -55,6 +57,11 @@ class SolidMesh:
         if patch not in self._facets:
             self._facets[patch] = self.facet_tags.find(self.tag(patch))
         return self._facets[patch]
+
+    def cells_in_file(self) -> np.ndarray:
+        """The position of each local cell in the mesh file (of creation if generated)."""
+        created = self.mesh.topology.original_cell_index
+        return created if self.file_position is None else self.file_position[created]
 
 
 def tag_boundary(
@@ -120,12 +127,14 @@ def read_msh(
 
     # dolfinx's read_from_msh starts gmsh with its Ctrl-C handler, which Python installs on
     # the main thread only; a multiRun region reads its mesh on a thread of its own
+    position = None
     if comm.rank == 0:
         gmsh.initialize(interruptible=False)
         try:
             gmsh.model.add("Mesh from file")
             gmsh.merge(str(path))
             data = dgmsh.model_to_mesh(gmsh.model, comm, 0, gdim=gdim)
+            position = _file_position(gmsh.model, data.mesh.topology.dim)
         finally:
             gmsh.finalize()
     else:
@@ -145,7 +154,24 @@ def read_msh(
         name: int(group.tag) for name, group in data.physical_groups.items() if group.dim == tdim
     }
     msh.topology.create_connectivity(tdim - 1, tdim)
-    return SolidMesh(msh, data.facet_tags, patches, data.cell_tags, volumes=volumes)
+    return SolidMesh(
+        msh, data.facet_tags, patches, data.cell_tags, volumes, comm.bcast(position, root=0)
+    )
+
+
+def _file_position(model: Any, tdim: int) -> np.ndarray:
+    """The position in the file of each cell; dolfinx takes them by physical group instead."""
+    in_file = model.mesh.getElements(tdim)[1][0]
+    taken = np.concatenate(
+        [
+            tags
+            for _, group in model.getPhysicalGroups(tdim)
+            for entity in model.getEntitiesForPhysicalGroup(tdim, group)
+            for tags in model.mesh.getElements(tdim, entity)[1]
+        ]
+    )
+    order = np.argsort(in_file)
+    return order[np.searchsorted(in_file, taken, sorter=order)]
 
 
 def step_to_msh(

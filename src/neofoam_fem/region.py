@@ -68,7 +68,7 @@ from neofoam.solver.regions import NearWallTemperature, WallDisplacement, WallTr
 from neofoam_fem import _mpi
 from neofoam_fem import adjoint as _adjoint  # noqa: F401  # registers the model
 from neofoam_fem import (
-    postprocess as _postprocess,  # noqa: F401  # registers the solid sources
+    postprocess as _postprocess,  # also registers the solid sources
 )
 from neofoam_fem.io import CoupledConduction, CoupledForce, SolidCase
 from neofoam_fem.models import solidFEMModel
@@ -205,6 +205,8 @@ def create_init(case_dir: Optional[Path] = None, region: Optional[str] = None) -
 
     @spec_builder.load
     def load_config() -> LoadResult:
+        from mpi4py import MPI  # only where a case runs: it starts MPI
+
         loop = ModelRuntime(
             spec=solutionLoop,
             name="solutionLoop_main",
@@ -212,6 +214,7 @@ def create_init(case_dir: Optional[Path] = None, region: Optional[str] = None) -
         )
         # the region's tables (system/<region>/postProcess.yaml), stepped last
         post = postProcess.instantiate(resolved_case_dir, "main", mesh_region=region or "region0")
+        _postprocess.write_on_first_process(post.config, MPI.COMM_WORLD)
         return LoadResult(
             core_models=[loop, load_case(resolved_case_dir, region), post],
             optional_models=solidFEM.detect_optional_models(resolved_case_dir, region or "region0"),
@@ -331,5 +334,11 @@ fenicsxSolid = solidFEM
 
 def run(region: Optional[str] = None) -> Context:
     """Run a solidFEM case (or one region of it) in the working directory with the
-    framework time loop of ``system/controlDict.yaml``; the final Context."""
-    return solidFEM.instantiate(region=region, mesh_region=region or "region0").run()
+    framework time loop of ``system/controlDict.yaml``; the final Context.
+
+    An error on one of several processes ends them all: the others would wait for it forever."""
+    try:
+        return solidFEM.instantiate(region=region, mesh_region=region or "region0").run()
+    except Exception:
+        _mpi.abort_if_parallel()
+        raise

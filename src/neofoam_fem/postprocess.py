@@ -20,18 +20,25 @@ module is imported (the ``neofoam.plugins`` entry point does)::
       - name: contact_force
         source: {type: solidContact, quantity: force}
 
-Cell values are cell means (DG0) of ``T``, the displacement ``D`` and the von Mises stress;
+Cell values are the exact means of ``T`` and the displacement ``D`` over the cell, so
+``volIntegrate`` is the exact integral, and the von Mises stress at its centre;
 facet values those of the adjacent cell, the traction ``sigma . n`` with the facet's outward
 normal. The reaction is exact: the residual ``a(u, v) - L(v)`` summed over the patch's dofs.
+
+On several processes every one gets the data of all, so each node sees the whole solid; only the
+first process writes the tables.
 
 dolfinx is imported only when a table is evaluated: the plugin registers these sources in any
 NeoFOAM environment, so a case and its tables can be authored (MCP) where dolfinx is missing.
 """
 
+from dataclasses import replace
+from pathlib import Path
 from typing import Any, Literal, Optional
 
 import numpy as np
 from neofoam.framework.context import Context
+from neofoam.postprocess import TableSet, TableWriter
 from neofoam.postprocess.node import (
     AggregatedData,
     AggregatedDataSet,
@@ -44,6 +51,25 @@ __all__ = ["SolidContact", "SolidField", "SolidObjective", "SolidPatch", "SolidR
 
 #: The cell fields a solid table can read.
 CellField = Literal["T", "D", "von_mises"]
+
+
+class _NoFile(TableWriter):
+    """Writes nothing."""
+
+    type: Literal["none"] = "none"
+
+    def open(self, path_stem: Path, *, append: bool) -> None:
+        pass
+
+    def write(self, time: float, result: AggregatedDataSet) -> None:
+        pass
+
+
+def write_on_first_process(tables: TableSet, comm: Any) -> None:
+    """Every process evaluates the tables, the first one writes them. NeoFOAM's writer asks
+    OpenFOAM for the process, which does not know that the solid runs on several."""
+    if comm.rank > 0:
+        tables.tables = [replace(table, writer=_NoFile()) for table in tables.tables]
 
 
 class SolidCells:
@@ -91,8 +117,27 @@ def _dg0(region: Any) -> Any:
     return fem.functionspace(region.mesh.mesh, ("DG", 0))
 
 
+def _cell_means(region: Any, f: Any) -> np.ndarray:
+    """The exact mean of the function ``f`` over every cell of this process."""
+    import ufl
+    from dolfinx import fem
+
+    w = ufl.TestFunction(_dg0(region))
+    msh = region.mesh.mesh
+    n = msh.topology.index_map(msh.topology.dim).size_local
+    integral, volume = (fem.assemble_vector(fem.form(g * w * ufl.dx)).array[:n] for g in (f, 1.0))
+    return integral / volume
+
+
+def _of_all(region: Any, values: np.ndarray) -> np.ndarray:
+    """The rows of every process, one after the other."""
+    if region.comm.size == 1:
+        return values
+    return np.concatenate(region.comm.allgather(values))
+
+
 def _cell_values(region: Any, name: str) -> np.ndarray:
-    """Cell means of ``T``, ``D`` (n x 3) or the von Mises stress."""
+    """``T`` or ``D`` (n x 3), as cell means, or the von Mises stress of this process's cells."""
     from dolfinx import fem
 
     msh = region.mesh.mesh
@@ -100,17 +145,13 @@ def _cell_values(region: Any, name: str) -> np.ndarray:
     if name == "T":
         if region.thermal is None:
             raise ValueError("postProcess: field 'T' needs the thermal problem")
-        f = fem.Function(_dg0(region))
-        f.interpolate(region.thermal.T)
-        return f.x.array[:n].copy()
+        return _cell_means(region, region.thermal.T)
     if region.mechanical is None:
         raise ValueError(f"postProcess: field {name!r} needs the mechanical problem")
     if name == "D":
-        gdim = msh.geometry.dim
-        f = fem.Function(fem.functionspace(msh, ("DG", 0, (gdim,))))
-        f.interpolate(region.mechanical.u)
-        values = f.x.array.reshape(-1, gdim)[:n]
-        return np.pad(values, ((0, 0), (0, 3 - gdim)))
+        u = region.mechanical.u
+        values = np.stack([_cell_means(region, c) for c in u.split()], axis=1)
+        return np.pad(values, ((0, 0), (0, 3 - values.shape[1])))
     f = fem.Function(_dg0(region))
     f.interpolate(region.mechanical.von_mises())
     return f.x.array[:n].copy()
@@ -124,7 +165,7 @@ def _cells(region: Any) -> SolidCells:
     n = region.mesh.mesh.topology.index_map(region.mesh.mesh.topology.dim).size_local
     volumes = fem.assemble_vector(fem.form(ufl.TestFunction(W) * ufl.dx)).array[:n]
     centres = W.tabulate_dof_coordinates()[:n]
-    return SolidCells(centres, volumes.copy())
+    return SolidCells(_of_all(region, centres), _of_all(region, volumes))
 
 
 def _body_mask(region: Any, body: Optional[str], n: int) -> Optional[np.ndarray]:
@@ -154,16 +195,24 @@ class SolidField(Source):
         region = _region(ctx)
         values = _cell_values(region, self.field)
         mask = _body_mask(region, self.body, len(values))
+        if mask is not None:
+            mask = _of_all(region, mask)
+        values = _of_all(region, values)
         return InternalDataSet(name=self.field, field=values, mask=mask, geometry=_cells(region))
 
 
 def _patch_facets(region: Any, patch: str) -> tuple[np.ndarray, np.ndarray, SolidFacets]:
-    """The patch's facets, their adjacent cells and their geometry."""
+    """The patch's facets on this process's cells, these cells and the facets' geometry."""
     from dolfinx import mesh as dmesh
 
     msh = region.mesh.mesh
     tdim = msh.topology.dim
     facets = region.mesh.facets(patch)
+    msh.topology.create_connectivity(tdim - 1, tdim)
+    f2c = msh.topology.connectivity(tdim - 1, tdim)
+    cells = np.array([f2c.links(f)[0] for f in facets], dtype=np.int32)
+    own = cells < msh.topology.index_map(tdim).size_local
+    facets, cells = facets[own], cells[own]
     vertices = dmesh.entities_to_geometry(msh, tdim - 1, facets, False)
     if vertices.shape[1] in (4, 9):  # quadrilateral, tensor ordering: area from the diagonals
         points = msh.geometry.x[vertices[:, :4]]
@@ -173,9 +222,6 @@ def _patch_facets(region: Any, patch: str) -> tuple[np.ndarray, np.ndarray, Soli
         cross = np.cross(points[:, 1] - points[:, 0], points[:, 2] - points[:, 0])
     areas = 0.5 * np.linalg.norm(cross, axis=1)
     normals = cross / (2 * areas[:, None])
-    msh.topology.create_connectivity(tdim - 1, tdim)
-    f2c = msh.topology.connectivity(tdim - 1, tdim)
-    cells = np.array([f2c.links(f)[0] for f in facets], dtype=np.int32)
     inside = dmesh.compute_midpoints(msh, tdim, cells)
     centres = points.mean(axis=1)
     flip = np.einsum("fd,fd->f", normals, centres - inside) < 0
@@ -202,7 +248,7 @@ class SolidPatch(Source):
         _, cells, geometry = _patch_facets(region, self.patch)
         if self.field != "traction":
             values = _cell_values(region, self.field)[cells]
-            return PatchDataSet(name=f"{self.field}_{self.patch}", field=values, geometry=geometry)
+            return self._data_set(region, values, geometry)
         if region.mechanical is None:
             raise ValueError("postProcess: the traction needs the mechanical problem")
         msh = region.mesh.mesh
@@ -215,7 +261,13 @@ class SolidPatch(Source):
         stress = sigma.x.array.reshape(-1, 3, 3)[cells]
         normals = np.pad(geometry._normals[:, :gdim], ((0, 0), (0, 3 - gdim)))
         traction = np.einsum("fij,fj->fi", stress, normals)
-        return PatchDataSet(name=f"traction_{self.patch}", field=traction, geometry=geometry)
+        return self._data_set(region, traction, geometry)
+
+    def _data_set(self, region: Any, values: np.ndarray, facets: SolidFacets) -> PatchDataSet:
+        parts = (facets._centres, facets._areas, facets._normals)
+        geometry = SolidFacets(*(_of_all(region, part) for part in parts))
+        values = _of_all(region, values)
+        return PatchDataSet(name=f"{self.field}_{self.patch}", field=values, geometry=geometry)
 
 
 @Source.register
@@ -244,7 +296,8 @@ class SolidReaction(Source):
         dofs = fem.locate_dofs_topological(
             mech.V, msh.topology.dim - 1, region.mesh.facets(self.patch)
         )
-        force = residual.reshape(-1, gdim)[dofs].sum(axis=0)
+        # every process holds the share of its own cells
+        force = region.comm.allreduce(residual.reshape(-1, gdim)[dofs].sum(axis=0))
         value = np.pad(force, (0, 3 - gdim))
         return AggregatedDataSet(
             name=f"reaction_{self.patch}", values=[AggregatedData(value=value)]

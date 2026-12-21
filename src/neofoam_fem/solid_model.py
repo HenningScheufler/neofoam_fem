@@ -52,7 +52,9 @@ class _VtkHdfOutput:
         msh = region.mesh.mesh
         self.region = region
         self._V = fem.functionspace(msh, ("Lagrange", 1))
-        cells = self._V.dofmap.list
+        # every process writes its own cells, with all their points
+        self._n_cells = msh.topology.index_map(msh.topology.dim).size_local
+        cells = self._V.dofmap.list[: self._n_cells]
         n = cells.shape[1]
         # VTK cell types: triangle 5, quad 9, tetra 10, hexahedron 12
         types = {(2, 3): 5, (2, 4): 9, (3, 4): 10, (3, 8): 12}
@@ -69,7 +71,7 @@ class _VtkHdfOutput:
             cell_types=np.full(n_cells, cell_type, dtype=np.uint8),
         )
         path.parent.mkdir(parents=True, exist_ok=True)
-        self._file = VtkHdfWriter(path, mesh)
+        self._file = VtkHdfWriter(path, mesh, region.comm if region.comm.size > 1 else None)
         self._scalar = fem.Function(self._V)
         if region.mechanical is not None:
             gdim = msh.geometry.dim
@@ -90,5 +92,7 @@ class _VtkHdfOutput:
                 point_data[f"D_{c}"] = D[:, i].copy()
             point_data["D_mag"] = np.linalg.norm(D, axis=1)
             self._dg0.interpolate(mech.von_mises())
-            cell_data["von_mises"] = self._dg0.x.array.copy()
+            cell_data["von_mises"] = self._dg0.x.array[: self._n_cells].copy()
+            if mech.density is not None:
+                cell_data["density"] = mech.density.filtered.x.array[: self._n_cells].copy()
         self._file.write(time, point_data=point_data, cell_data=cell_data)

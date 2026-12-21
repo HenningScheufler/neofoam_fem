@@ -1,6 +1,8 @@
 """dolfinx and PETSc in NeoFOAM's process lifecycle: they end at exit before MPI is finalized."""
 
 import gc
+import sys
+import traceback
 import weakref
 from functools import cache
 
@@ -17,6 +19,16 @@ def start(_argv: list[str]) -> None:
 def release_at_exit(ctx: Context) -> None:
     """Release the dolfinx objects of ``ctx`` before MPI is finalized, if it still lives then."""
     _CONTEXTS.append(weakref.ref(ctx))
+
+
+def abort_if_parallel() -> None:
+    """Print the current exception and end every process, if there are several."""
+    from mpi4py import MPI
+
+    if MPI.COMM_WORLD.size > 1:
+        traceback.print_exc()
+        sys.stderr.flush()
+        MPI.COMM_WORLD.Abort(1)
 
 
 @cache

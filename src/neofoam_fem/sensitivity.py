@@ -1,52 +1,89 @@
-"""How a stress on a patch changes when the mesh nodes move: the shape gradient.
+"""How an objective changes when the mesh nodes move or the density per cell changes.
 
-FEniCS differentiates the weak form with respect to the displacement and the mesh coordinates
-(UFL's automatic differentiation); the adjoint method then needs one more linear solve, however
-many nodes or design variables there are. Multiply the gradient by the nodes' movement per
-design variable for the derivative with respect to that variable::
+FEniCS differentiates the weak form with respect to the displacement, the mesh coordinates and
+the density (UFL's automatic differentiation); the adjoint method then needs one more linear
+solve, however many nodes or design variables there are. Multiply the gradient by the nodes'
+movement per design variable for the derivative with respect to that variable::
 
-    value, gradient = stress_norm_gradient(region.mechanical, StressNorm(patch="hole"))
-    d_value_d_width = (gradient * d_nodes_d_width).sum()
+    value, gradient = objective_gradient(region.mechanical, StressNorm(patch="hole"))
+    d_value_d_width = (gradient["nodes"] * d_nodes_d_width).sum()
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any, Optional, Union
 
 import numpy as np
 import ufl
-from dolfinx import fem
+from dolfinx import fem, la
+from mpi4py import MPI
 
-from neofoam_fem.io import CoupledForce, StressNorm
+from neofoam_fem.io import Compliance, CoupledForce, Displacement, StressNorm, VolumeFraction
 
 if TYPE_CHECKING:
     from neofoam_fem.solid import MechanicalProblem, SolidRegion
 
-__all__ = ["check", "stress_norm", "stress_norm_gradient"]
+__all__ = ["check", "objective_gradient", "objective_value"]
+
+Objective = Union[StressNorm, Compliance, VolumeFraction]
 
 #: FEniCS would choose the degree by the power, and so use hundreds of points per facet
 _QUADRATURE = {"quadrature_degree": 10}
 
 
-def stress_norm(problem: MechanicalProblem, objective: StressNorm) -> float:
-    """The norm of *objective* for the solved *problem*, without the adjoint solve."""
-    return _stress_norm(problem, objective)[0]
+def objective_value(problem: MechanicalProblem, objective: Objective) -> float:
+    """The *objective* for the solved *problem*, without an adjoint solve."""
+    return _functional(problem, objective)[0]
 
 
-def stress_norm_gradient(
-    problem: MechanicalProblem, objective: StressNorm
-) -> tuple[float, np.ndarray]:
-    """The norm of *objective* for the solved *problem*, and its shape gradient.
+def objective_gradient(
+    problem: MechanicalProblem, objective: Objective
+) -> tuple[float, dict[str, np.ndarray]]:
+    """The *objective* for the solved *problem*, and its gradients:
 
-    The gradient has a row per mesh node, in the order of the mesh file (of creation for a
-    generated mesh), and a column per dimension: the change of the norm per metre the node
-    moves. Serial, static, mechanical problems without contact only (:func:`check`).
+    * ``nodes``: the change per metre a mesh node moves, a row per node in the order of the mesh
+      file (of creation for a generated mesh) and a column per dimension. Left out with a density
+      filter, whose weights change with the nodes too;
+    * ``density``: the change per unit of each value in the density file, in the file's order.
+
+    Each is complete on every process. Static, mechanical problems without contact only
+    (:func:`check`).
     """
-    check(problem)
-    value, norm = _stress_norm(problem, objective)
-    adjoint = _adjoint(problem, norm)
-    residual = ufl.action(problem.L - ufl.action(problem.a, problem.u), adjoint)
-    return value, _node_derivative(problem.region, norm + residual)
+    check(problem, objective)
+    value, functional = _functional(problem, objective)
+    if problem.u in functional.coefficients():
+        adjoint = (
+            problem.u if _is_self_adjoint(problem, objective) else _adjoint(problem, functional)
+        )
+        functional += ufl.action(problem.L - ufl.action(problem.a, problem.u), adjoint)
+    gradients = {}
+    density, settings = problem.density, problem.settings.density
+    if density is not None:
+        gradients["density"] = density.derivative(functional)
+    if settings is None or settings.filter_radius == 0.0:
+        gradients["nodes"] = _node_derivative(problem.region, functional)
+    return value, gradients
+
+
+def _functional(problem: MechanicalProblem, objective: Objective) -> tuple[float, Any]:
+    """The value, and a form whose first variation is that of the value."""
+    if isinstance(objective, StressNorm):
+        return _stress_norm(problem, objective)
+    if isinstance(objective, Compliance):
+        work = ufl.action(problem.L, problem.u)
+        return _integral(problem.region, work), work
+    return _volume_fraction(problem)
+
+
+def _volume_fraction(problem: MechanicalProblem) -> tuple[float, Any]:
+    assert problem.density is not None  # see check
+    region = problem.region
+    used = problem.density.filtered * region.dx
+    size = fem.Constant(region.mesh.mesh, 1.0) * region.dx
+    total = _integral(region, size)
+    value = _integral(region, used) / total
+    share = fem.Constant(region.mesh.mesh, 1 / total) * used
+    return value, share - fem.Constant(region.mesh.mesh, value / total) * size
 
 
 def _stress_norm(problem: MechanicalProblem, objective: StressNorm) -> tuple[float, Any]:
@@ -57,10 +94,10 @@ def _stress_norm(problem: MechanicalProblem, objective: StressNorm) -> tuple[flo
     deviator = stress - ufl.tr(stress) / 3 * ufl.Identity(3)
     squared = 1.5 * ufl.inner(deviator, deviator)  # of the von Mises stress
     # relative to the largest stress: its power would overflow
-    largest = float(np.max(problem.von_mises().x.array))
+    largest = region.comm.allreduce(float(np.max(problem.von_mises().x.array)), op=MPI.MAX)
     power = (squared / largest**2) ** (objective.power / 2) * ds
     size = fem.Constant(region.mesh.mesh, 1.0) * ds
-    total, area = _integral(power), _integral(size)
+    total, area = _integral(region, power), _integral(region, size)
     value = largest * (total / area) ** (1 / objective.power)
     # the first variation of the value follows from those of its two integrals
     scale = value / objective.power
@@ -69,34 +106,47 @@ def _stress_norm(problem: MechanicalProblem, objective: StressNorm) -> tuple[flo
     return value, norm
 
 
-def check(problem: Optional[MechanicalProblem]) -> None:
+def check(problem: Optional[MechanicalProblem], objective: Objective) -> None:
     """Raise if the gradient of *problem* would be wrong, as it leaves out part of the model."""
     if problem is None:
-        raise ValueError("the shape gradient needs a mechanical problem")
+        raise ValueError("a gradient needs a mechanical problem")
     region, settings = problem.region, problem.settings
     unsupported = {
-        "several processes": region.comm.size > 1,
         "contact": bool(settings.contact),
         "dynamics": settings.dynamic,
         "a thermal problem": region.thermal is not None,
         "a coupled force": any(isinstance(bc, CoupledForce) for bc in settings.patches.values()),
     }
     if found := [name for name, present in unsupported.items() if present]:
-        raise ValueError(f"the shape gradient does not support {' and '.join(found)}")
+        raise ValueError(f"a gradient does not support {' and '.join(found)}")
+    if isinstance(objective, StressNorm):
+        region.mesh.tag(objective.patch)
+    if isinstance(objective, VolumeFraction) and problem.density is None:
+        raise ValueError("volume_fraction needs a density in solid.yaml")
 
 
-def _integral(form: Any) -> float:
-    return float(fem.assemble_scalar(fem.form(form)))
+def _integral(region: SolidRegion, form: Any) -> float:
+    return float(region.comm.allreduce(fem.assemble_scalar(fem.form(form))))
+
+
+def _is_self_adjoint(problem: MechanicalProblem, objective: Objective) -> bool:
+    """Whether the displacement is its own adjoint: the work of the loads, with all supports at
+    zero. It saves the adjoint solve."""
+    supports = problem.settings.patches.values()
+    return isinstance(objective, Compliance) and not any(
+        isinstance(support, Displacement) for support in supports
+    )
 
 
 def _adjoint(problem: MechanicalProblem, functional: Any) -> fem.Function:
-    """The adjoint displacement of *functional*, with the factorised stiffness of the solve."""
+    """The adjoint displacement of *functional*, with the stiffness and the solver of the solve."""
     solved = problem._problem
     assert solved is not None  # only contact problems have none
     adjoint = fem.Function(problem.V)
     load = fem.Function(problem.V)
     derivative = ufl.derivative(functional, problem.u, ufl.TestFunction(problem.V))
     fem.assemble_vector(load.x.array, fem.form(derivative))
+    load.x.scatter_reverse(la.InsertMode.add)
     for support in problem.bcs:  # a supported displacement does not change with the shape
         support.set(load.x.array, alpha=0.0)
     # the stiffness is symmetric, so the adjoint problem has the same matrix
@@ -115,6 +165,7 @@ def _node_derivative(region: SolidRegion, functional: Any) -> np.ndarray:
     in_file = np.empty(len(values), dtype=np.int64)
     in_file[nodes.dofmap.list] = mesh.geometry.input_global_indices[mesh.geometry.dofmap]
     # a node of the file that no cell uses keeps a zero row
-    gradient = np.zeros((in_file.max() + 1, mesh.geometry.dim))
-    gradient[in_file] = values
-    return gradient
+    n_nodes = region.comm.allreduce(int(in_file.max()), op=MPI.MAX) + 1
+    gradient = np.zeros((n_nodes, mesh.geometry.dim))
+    gradient[in_file] = values  # the share of this process's cells, also for a node of another's
+    return region.comm.allreduce(gradient)  # type: ignore[no-any-return]

@@ -37,6 +37,7 @@ from dolfinx import mesh as dmesh
 from dolfinx.fem.petsc import LinearProblem
 from mpi4py import MPI
 
+from neofoam_fem.density import CellDensity
 from neofoam_fem.io import (
     Convection,
     CoupledConduction,
@@ -45,6 +46,7 @@ from neofoam_fem.io import (
     Fixed,
     FixedComponents,
     FixedTemperature,
+    GmshFile,
     HeatFlux,
     Material,
     Pressure,
@@ -73,6 +75,13 @@ _AMG = {
     "pc_gamg_coarse_eq_limit": 1000,
     "mg_levels_ksp_type": "chebyshev",
     "mg_levels_pc_type": "jacobi",
+}
+# A density makes the stiffness jump by up to 1e9 between cells. The Chebyshev smoother
+# then fails on many layouts. This one converges; a plain solid keeps the other, 5-12 % faster.
+_AMG_DENSITY = _AMG | {
+    "pc_gamg_threshold": 0.01,
+    "mg_levels_ksp_type": "richardson",
+    "mg_levels_pc_type": "sor",
 }
 _COUNTER = iter(range(1_000_000))
 
@@ -408,6 +417,13 @@ class MechanicalProblem:
         lam, mu, beta = _lame(mat, plane_stress)
         if region.case.materials:  # per body: piecewise constant fields over the cell tags
             lam, mu, beta = _lame_fields(region, plane_stress)
+        rho: Any = fem.Constant(msh, mat.rho)
+        self.density: Optional[CellDensity] = None
+        if settings.density is not None:
+            path = region.case_path(settings.density.file)
+            self.density = CellDensity(region.mesh, settings.density, path)
+            lam, mu, beta = (self.density.stiffness * value for value in (lam, mu, beta))
+            rho = rho * self.density.filtered
         self._lam, self._mu, self._beta, self._plane_stress = lam, mu, beta, plane_stress
         self.E_max = max([mat.E, *(m.E for m in region.case.materials.values())])
 
@@ -423,7 +439,6 @@ class MechanicalProblem:
         ds, dx = region.ds, region.dx
         n = ufl.FacetNormal(msh)
         u, v = ufl.TrialFunction(self.V), ufl.TestFunction(self.V)
-        rho = fem.Constant(msh, mat.rho)
         gravity = np.zeros(gdim)
         gravity[: min(gdim, len(settings.gravity))] = settings.gravity[:gdim]
         g = fem.Constant(msh, gravity)
@@ -489,13 +504,14 @@ class MechanicalProblem:
 
                 self._contact = ContactSolver(self, settings.contact, settings.contact_iterations)
             return
+        amg = _AMG if settings.density is None else _AMG_DENSITY
         self._problem = LinearProblem(
             a,
             L,
             bcs=bcs,
             u=self.u,
             petsc_options_prefix=f"nfm_mechanical_{next(_COUNTER)}_",
-            petsc_options=_AMG if iterative else _LU,
+            petsc_options=amg if iterative else _LU,
         )
         if iterative:
             self._problem.A.setNearNullSpace(_rigid_body_modes(self.V))
@@ -677,12 +693,11 @@ class SolidRegion:
     ) -> None:
         self.case = case
         self.comm = comm
+        self._case_dir = case_dir or Path(".")
         if mesh is None:
             spec = case.mesh
-            if case_dir is not None and getattr(spec, "path", None) is not None:
-                path = Path(spec.path)  # type: ignore[union-attr]
-                if not path.is_absolute():
-                    spec = spec.model_copy(update={"path": case_dir / path})
+            if isinstance(spec, GmshFile):
+                spec = spec.model_copy(update={"path": self.case_path(spec.path)})
             mesh = create_mesh(spec, comm)
         contacts = case.mechanical.contact if case.mechanical else []
         if contacts and contacts[0].method == "nitsche":
@@ -703,6 +718,10 @@ class SolidRegion:
         self.thermal = ThermalProblem(self) if case.thermal else None
         self.mechanical = MechanicalProblem(self) if case.mechanical else None
         self.time = 0.0
+
+    def case_path(self, path: Path) -> Path:
+        """A path of the case file, which starts at the case folder unless it is absolute."""
+        return self._case_dir / path
 
     # stepping ---------------------------------------------------------------------------------
 
