@@ -310,6 +310,12 @@ def _surface_points(region: Any, patch: str) -> tuple[Any, np.ndarray, SolidFace
     return points, entities, SolidFacets(_rows3(x), areas.ravel(), _rows3(normals))
 
 
+def _von_mises(principal: np.ndarray) -> np.ndarray:
+    """The von Mises stress of each row of three principal stresses."""
+    differences = principal - np.roll(principal, 1, axis=1)
+    return np.sqrt(0.5 * (differences**2).sum(axis=1))  # type: ignore[no-any-return]
+
+
 def _rows3(values: np.ndarray) -> np.ndarray:
     """Vectors as rows of three components, zeros added."""
     rows = values.reshape(-1, values.shape[-1])
@@ -351,10 +357,7 @@ class SolidSurface(Source):
             values = _rows3(values)
         else:
             principal = np.linalg.eigvalsh(values.reshape(-1, 3, 3))  # ascending
-            values = principal[:, 2]
-            if self.field == "von_mises":
-                differences = principal - np.roll(principal, 1, axis=1)
-                values = np.sqrt(0.5 * (differences**2).sum(axis=1))
+            values = _von_mises(principal) if self.field == "von_mises" else principal[:, 2]
         return _patch_data(region, f"{self.field}_{self.patch}", values, geometry)
 
 

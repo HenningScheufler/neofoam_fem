@@ -30,6 +30,8 @@ Case files of a region ``<r>`` (``<r>`` empty for a single-region case)::
     system/controlDict.yaml        the case's time control (multiRun: also participants)
     constant/<r>/solid.yaml        a :class:`neofoam_fem.io.SolidCase`
     system/<r>/adjoint.yaml        optional: objectives, gradients (:mod:`neofoam_fem.adjoint`)
+    system/<r>/refinement.yaml     optional: a finer mesh where the stress peaks, and a rerun
+                                   (:mod:`neofoam_fem.refinement`)
 
 Results go to ``results/<r>/solid.vtkhdf`` (T, D, von Mises), through NeoN's ``neon.vtkhdf``.
 An optional model (:mod:`neofoam_fem.models`) is switched on by its file and adds its operations
@@ -72,6 +74,8 @@ from neofoam_fem import (
 )
 from neofoam_fem.io import CoupledConduction, CoupledForce, SolidCase
 from neofoam_fem.models import solidFEMModel
+from neofoam_fem.refinement import RefinementConfig, refine_and_rerun  # registers the model
+from neofoam_fem.refinement import detect as refines
 from neofoam_fem.solid_model import SolidModel
 from neofoam_fem.time_steps import TimePhase, next_step
 
@@ -352,11 +356,20 @@ fenicsxSolid = solidFEM
 
 def run(region: Optional[str] = None) -> Context:
     """Run a solidFEM case (or one region of it) in the working directory with the
-    framework time loop of ``system/controlDict.yaml``; the final Context.
+    framework time loop of ``system/controlDict.yaml``; the final Context. With a
+    ``refinement.yaml`` it runs several times, each on a finer mesh.
 
     An error on one of several processes ends them all: the others would wait for it forever."""
+    mesh_region = region or "region0"
+
+    def solve() -> Context:
+        return solidFEM.instantiate(region=region, mesh_region=mesh_region).run()
+
     try:
-        return solidFEM.instantiate(region=region, mesh_region=region or "region0").run()
+        if refines(Path("."), mesh_region):
+            config = RefinementConfig.load(case_dir=Path("."), mesh_region=mesh_region)
+            return refine_and_rerun(config, solve, mesh_region)
+        return solve()
     except Exception:
         _mpi.abort_if_parallel()
         raise
