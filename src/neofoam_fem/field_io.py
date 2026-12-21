@@ -1,0 +1,77 @@
+"""Uniform field values in a static VTKHDF grid's FieldData."""
+
+from pathlib import Path
+from typing import Literal
+from urllib.parse import quote
+
+import numpy as np
+
+from neofoam_fem.io import Io
+
+
+class Reader(Io):
+    type: Literal["vtkhdf"]
+    file: Path
+
+
+class Results(Io):
+    type: Literal["vtkhdf", "vtx"]
+    file: Path
+
+
+class Writers(Io):
+    results: Results | None = None
+
+
+class FieldIO(Io):
+    reader: Reader | None = None
+    writers: Writers = Writers()
+
+
+def write_uniform(path: Path, values: dict) -> None:
+    """One carrier vertex. Each named field array holds exactly one tuple."""
+    from vtkmodules.util.numpy_support import numpy_to_vtk
+    from vtkmodules.vtkCommonCore import vtkPoints
+    from vtkmodules.vtkCommonDataModel import VTK_VERTEX, vtkUnstructuredGrid
+    from vtkmodules.vtkIOHDF import vtkHDFWriter
+
+    grid = vtkUnstructuredGrid()
+    points = vtkPoints()
+    points.InsertNextPoint(0, 0, 0)
+    grid.SetPoints(points)
+    grid.InsertNextCell(VTK_VERTEX, 1, [0])
+    for key, value in values.items():
+        data = np.asarray(value, dtype=float)
+        if data.ndim > 1 or not 1 <= data.size <= 3 or not np.isfinite(data).all():
+            raise ValueError(f"Expected a finite uniform scalar or vector for {key}")
+        array = numpy_to_vtk(data.reshape(1, -1), deep=True)
+        array.SetName(quote(key, safe=""))
+        grid.GetFieldData().AddArray(array)
+    writer = vtkHDFWriter()
+    writer.SetFileName(str(path))
+    writer.SetInputData(grid)
+    if not writer.Write():
+        raise OSError(f"Cannot write {path}")
+
+
+class UniformData:
+    def __init__(self, path: Path):
+        from vtkmodules.vtkIOHDF import vtkHDFReader
+
+        reader = vtkHDFReader()
+        if not path.is_file() or not reader.CanReadFile(str(path)):
+            raise ValueError(f"Cannot read VTKHDF input {path}")
+        reader.SetFileName(str(path))
+        reader.Update()
+        if reader.GetNumberOfSteps() > 1:
+            raise ValueError("Expected static VTKHDF FieldData")
+        self.data = reader.GetOutputDataObject(0).GetFieldData()
+
+    def read(self, key: str, size: int = 1):
+        array = self.data.GetArray(quote(key, safe=""))
+        if array is None or array.GetNumberOfTuples() != 1 or array.GetNumberOfComponents() != size:
+            raise ValueError(f"Expected one FieldData tuple with {size} components for {key}")
+        values = array.GetTuple(0)
+        if not np.isfinite(values).all():
+            raise ValueError(f"Nonfinite data for {key}")
+        return values[0] if size == 1 else values

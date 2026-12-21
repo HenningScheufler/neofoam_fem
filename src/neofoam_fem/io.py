@@ -254,10 +254,17 @@ class Displacement(Io):
 
 
 class FixedComponents(Io):
-    """Some displacement components held at zero (symmetry plane, roller)."""
+    """Prescribed Cartesian displacements in component order, zero by default."""
 
     type: Literal["fixedComponents"] = "fixedComponents"
     components: tuple[Literal["x", "y", "z"], ...] = ("x",)
+    values: tuple[float, ...] = ()
+
+    @model_validator(mode="after")
+    def check_values(self):
+        if self.values and len(self.values) != len(self.components):
+            raise ValueError("Expected one value per component")
+        return self
 
 
 class Traction(Io):

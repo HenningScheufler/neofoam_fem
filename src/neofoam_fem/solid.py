@@ -499,12 +499,13 @@ class MechanicalProblem:
                 dofs = fem.locate_dofs_topological(self.V, fdim, facets)
                 bcs.append(fem.dirichletbc(np.array(bc.value[:gdim], dtype=float), dofs, self.V))
             elif isinstance(bc, FixedComponents):
-                for comp in bc.components:
+                for index, comp in enumerate(bc.components):
                     i = "xyz".index(comp)
                     if i >= gdim:
                         raise ValueError(f"patch {name!r}: component {comp} on a {gdim}D mesh")
                     dofs = fem.locate_dofs_topological(self.V.sub(i), fdim, facets)
-                    bcs.append(fem.dirichletbc(0.0, dofs, self.V.sub(i)))
+                    value = bc.values[index] if bc.values else 0.0
+                    bcs.append(fem.dirichletbc(value, dofs, self.V.sub(i)))
             elif isinstance(bc, Traction):
                 t = fem.Constant(msh, np.array(bc.value[:gdim], dtype=float))
                 loads += ufl.dot(t, v) * ds(tag)
@@ -818,7 +819,11 @@ class SolidRegion:
 
         self.time = start
         while self.time < end - 1e-10 * dt:
-            step = next_step(phases, self.time - start, end - start) if phases else min(dt, end - self.time)
+            step = (
+                next_step(phases, self.time - start, end - start)
+                if phases
+                else min(dt, end - self.time)
+            )
             self.start_step()
             self.time += step
             self.solve(step)

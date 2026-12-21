@@ -43,9 +43,17 @@ def _solve(args: argparse.Namespace) -> None:
         root = path.parent
     region = SolidRegion(case, case_dir=root.resolve())
     writer = ResultWriter(region, Path(args.out)) if args.out else None
-    result = region.run(writer, time_control=steps)
-    if writer:
-        writer.close()
+    if path.is_dir() and not args.out:
+        from neofoam_fem.solid_model import make_writer, output_config
+
+        output = output_config(control, root)
+        if output:
+            writer = make_writer(region, output)
+    try:
+        result = region.run(writer, time_control=steps)
+    finally:
+        if writer:
+            writer.close()
     print(json.dumps(result.model_dump(), indent=2))
 
 

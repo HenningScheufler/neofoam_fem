@@ -72,6 +72,7 @@ from neofoam_fem import adjoint as _adjoint  # noqa: F401  # registers the model
 from neofoam_fem import (
     postprocess as _postprocess,  # also registers the solid sources
 )
+from neofoam_fem.field_io import FieldIO
 from neofoam_fem.io import CoupledConduction, CoupledForce, SolidCase
 from neofoam_fem.models import fenicsxSolidModel
 from neofoam_fem.refinement import RefinementConfig, refine_and_rerun  # registers the model
@@ -98,6 +99,7 @@ class ControlDictConfig(TimeControlConfig):
     (:mod:`neofoam_fem.time_steps`); ``deltaT`` is then not used."""
 
     timeSteps: list[TimePhase] = []
+    fieldIO: FieldIO | None = None
 
 
 @IOStrategy(YAML(f"constant/{CASE_FILE}"))
@@ -365,7 +367,9 @@ def run(region: Optional[str] = None) -> Context:
     mesh_region = region or "region0"
 
     def solve() -> Context:
-        return fenicsxSolid.instantiate(region=region, mesh_region=mesh_region).run()
+        ctx = fenicsxSolid.instantiate(region=region, mesh_region=mesh_region).run()
+        ctx.models["solid"].close_output()
+        return ctx
 
     try:
         if refines(Path("."), mesh_region):
