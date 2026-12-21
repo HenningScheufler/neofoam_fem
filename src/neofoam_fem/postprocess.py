@@ -37,7 +37,7 @@ NeoFOAM environment, so a case and its tables can be authored (MCP) where dolfin
 
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, Literal, Optional
+from typing import Any, Literal, Optional, cast
 
 import numpy as np
 from neofoam.framework.context import Context
@@ -63,7 +63,7 @@ __all__ = [
 CellField = Literal["T", "D", "von_mises"]
 
 
-class _NoFile(TableWriter):
+class _NoFile(TableWriter):  # type: ignore[misc]
     """Writes nothing."""
 
     type: Literal["none"] = "none"
@@ -108,7 +108,7 @@ class SolidFacets:
         return self._areas
 
     def face_areas(self) -> np.ndarray:
-        return self._areas[:, None] * self._normals
+        return cast(np.ndarray, self._areas[:, None] * self._normals)
 
     def total_area(self) -> float:
         return float(self._areas.sum())
@@ -132,11 +132,11 @@ def _cell_means(region: Any, f: Any) -> np.ndarray:
     import ufl  # noqa: PLC0415
     from dolfinx import fem  # noqa: PLC0415
 
-    w = ufl.TestFunction(_dg0(region))
+    w = ufl.TestFunction(_dg0(region))  # type: ignore[no-untyped-call]
     msh = region.mesh.mesh
     n = msh.topology.index_map(msh.topology.dim).size_local
     integral, volume = (fem.assemble_vector(fem.form(g * w * ufl.dx)).array[:n] for g in (f, 1.0))
-    return integral / volume
+    return cast(np.ndarray, integral / volume)
 
 
 def _of_all(region: Any, values: np.ndarray) -> np.ndarray:
@@ -164,7 +164,7 @@ def _cell_values(region: Any, name: str) -> np.ndarray:
         return np.pad(values, ((0, 0), (0, 3 - values.shape[1])))
     f = fem.Function(_dg0(region))
     f.interpolate(region.mechanical.von_mises())
-    return f.x.array[:n].copy()
+    return cast(np.ndarray, f.x.array[:n].copy())
 
 
 def _cells(region: Any) -> SolidCells:
@@ -173,7 +173,8 @@ def _cells(region: Any) -> SolidCells:
 
     W = _dg0(region)
     n = region.mesh.mesh.topology.index_map(region.mesh.mesh.topology.dim).size_local
-    volumes = fem.assemble_vector(fem.form(ufl.TestFunction(W) * ufl.dx)).array[:n]
+    test = ufl.TestFunction(W)  # type: ignore[no-untyped-call]
+    volumes = fem.assemble_vector(fem.form(test * ufl.dx)).array[:n]
     centres = W.tabulate_dof_coordinates()[:n]
     return SolidCells(_of_all(region, centres), _of_all(region, volumes))
 
@@ -191,7 +192,7 @@ def _body_mask(region: Any, body: Optional[str], n: int) -> Optional[np.ndarray]
 
 
 @Source.register
-class SolidField(Source):
+class SolidField(Source):  # type: ignore[misc]
     """A cell field of the solid (cell means), optionally on one body of the mesh::
 
     {type: solidField, field: von_mises, body: cup} | max
@@ -253,7 +254,7 @@ def _patch_data(region: Any, name: str, values: np.ndarray, facets: SolidFacets)
 
 
 @Source.register
-class SolidPatch(Source):
+class SolidPatch(Source):  # type: ignore[misc]
     """A field on the facets of one patch: ``T``, ``D``, ``von_mises`` (adjacent cell) or the
     ``traction`` ``sigma . n``; ``surfIntegrate`` of the traction is the patch force::
 
@@ -304,7 +305,12 @@ def _surface_points(region: Any, patch: str) -> tuple[Any, np.ndarray, SolidFace
     entities = np.array([cells, local], dtype=np.int32).T.reshape(-1, 2)
     facet = basix.cell.subentity_types(msh.basix_cell())[tdim - 1][0]
     points, weights = basix.make_quadrature(facet, 4)
-    place = [ufl.SpatialCoordinate(msh), ufl.FacetNormal(msh), FacetJacobianDeterminant(msh)]
+    place = [
+        ufl.SpatialCoordinate(msh),  # type: ignore[no-untyped-call]
+        ufl.FacetNormal(msh),  # type: ignore[no-untyped-call]
+        FacetJacobianDeterminant(msh),  # type: ignore[no-untyped-call]
+    ]
+    points, weights = np.asarray(points), np.asarray(weights)
     x, normals, scale = (fem.Expression(e, points).eval(msh, entities) for e in place)
     areas = np.abs(scale.reshape(len(entities), len(weights))) * weights
     return points, entities, SolidFacets(_rows3(x), areas.ravel(), _rows3(normals))
@@ -323,7 +329,7 @@ def _rows3(values: np.ndarray) -> np.ndarray:
 
 
 @Source.register
-class SolidSurface(Source):
+class SolidSurface(Source):  # type: ignore[misc]
     """A field on a patch itself, at the integration points of its facets: the temperature ``T``,
     the displacement ``D``, the von Mises stress or the largest principal stress
     (``principal_max``, positive in tension)::
@@ -362,7 +368,7 @@ class SolidSurface(Source):
 
 
 @Source.register
-class SolidReaction(Source):
+class SolidReaction(Source):  # type: ignore[misc]
     """The reaction force on a supported patch (N, x/y/z): the residual of the equilibrium
     summed over the patch's displacement dofs, exact for any element order::
 
@@ -383,7 +389,8 @@ class SolidReaction(Source):
             raise ValueError("postProcess: the reaction needs the mechanical problem")
         msh = region.mesh.mesh
         gdim = msh.geometry.dim
-        residual = fem.assemble_vector(fem.form(ufl.action(mech.a, mech.u) - mech.L)).array
+        internal = ufl.action(mech.a, mech.u)  # type: ignore[no-untyped-call]
+        residual = fem.assemble_vector(fem.form(internal - mech.L)).array
         dofs = fem.locate_dofs_topological(
             mech.V, msh.topology.dim - 1, region.mesh.facets(self.patch)
         )
@@ -396,7 +403,7 @@ class SolidReaction(Source):
 
 
 @Source.register
-class SolidContact(Source):
+class SolidContact(Source):  # type: ignore[misc]
     """One quantity of each contact pair, one row per pair (labelled slave, master):
     ``force`` (N), ``active`` (closed slave nodes), ``area`` (m^2 in contact) or ``min_gap`` (m,
     negative: the penalty's penetration)::
@@ -425,7 +432,7 @@ class SolidContact(Source):
 
 
 @Source.register
-class SolidObjective(Source):
+class SolidObjective(Source):  # type: ignore[misc]
     """The value of a named entry of ``adjoint.yaml``, for the solution of this time step::
 
     {type: solidObjective, objective: peak_stress}

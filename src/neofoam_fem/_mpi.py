@@ -55,4 +55,4 @@ def _end() -> None:
             ctx.fields.clear()
             ctx.models.clear()
     gc.collect()
-    PETSc._finalize()
+    PETSc._finalize()  # type: ignore[no-untyped-call]

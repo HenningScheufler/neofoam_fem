@@ -70,7 +70,8 @@ def install() -> None:
         registry.list_solver_names = list_solver_names
     multi_run = sys.modules.get("neofoam.solver.multiRun.multiRun")
     if multi_run is not None:
-        multi_run.resolve_solver = _wrap(multi_run.resolve_solver)
+        resolve = getattr(multi_run, "resolve_solver")
+        setattr(multi_run, "resolve_solver", _wrap(resolve))
 
 
 try:  # neofoam imports this module as a plugin: install on import

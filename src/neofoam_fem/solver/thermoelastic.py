@@ -1,6 +1,6 @@
 """One-way cell-temperature transfer from thermalSolid to elasticSolid."""
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 from neofoam.framework.coupling import Array, CellData, coupled
@@ -20,7 +20,7 @@ def temperature_cell_centres(region: "SolidRegion") -> np.ndarray:
     from dolfinx.mesh import compute_midpoints  # noqa: PLC0415
 
     mesh = region.mesh.mesh
-    return compute_midpoints(mesh, mesh.topology.dim, _owned_cells(region))
+    return cast(np.ndarray, compute_midpoints(mesh, mesh.topology.dim, _owned_cells(region)))
 
 
 def _cell_dofs(field: "fem.Function", cells: np.ndarray) -> np.ndarray:
@@ -28,7 +28,7 @@ def _cell_dofs(field: "fem.Function", cells: np.ndarray) -> np.ndarray:
     return np.fromiter((dofmap.cell_dofs(cell)[0] for cell in cells), dtype=np.int32)
 
 
-class CellTemperature(CellData):
+class CellTemperature(CellData):  # type: ignore[misc]
     temperature: Array
 
 
@@ -46,7 +46,7 @@ class TemperatureSender:
         self._cells = _owned_cells(region)
         self._dofs = _cell_dofs(self._sampled, self._cells)
 
-    @coupled.sends
+    @coupled.sends  # type: ignore[misc]
     def send(self) -> CellTemperature:
         self._sampled.interpolate(self._at_centres, cells0=self._cells)
         return CellTemperature(temperature=self._sampled.x.array[self._dofs])
@@ -60,7 +60,7 @@ class TemperatureReceiver:
         self._field = region.mechanical.partner_temperature
         self._dofs = _cell_dofs(self._field, _owned_cells(region))
 
-    @coupled.receives
+    @coupled.receives  # type: ignore[misc]
     def receive(self, data: CellTemperature) -> None:
         self._field.x.array[self._dofs] = data.temperature
         self._field.x.scatter_forward()

@@ -42,7 +42,7 @@ The elastic and thermal solvers share this region lifecycle.
 
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Optional, cast
 
 import numpy as np
 from neofoam.algorithms.solution_loop.config import TimeControlConfig
@@ -94,7 +94,7 @@ CASE_FILE = "solid.yaml"
 
 
 @IOStrategy(YAML("system/controlDict.yaml"))
-class ControlDictConfig(TimeControlConfig):
+class ControlDictConfig(TimeControlConfig):  # type: ignore[misc]
     """``system/controlDict.yaml``: the case's time control (a multiRun case's
     ``participants`` are ignored). ``timeSteps`` gives different steps to the phases of a run
     (:mod:`neofoam_fem.time_steps`); ``deltaT`` is then not used."""
@@ -104,7 +104,7 @@ class ControlDictConfig(TimeControlConfig):
 
 
 @IOStrategy(YAML(f"constant/{CASE_FILE}"))
-class SolidCaseConfig(SolidCase, BaseConfig):
+class SolidCaseConfig(SolidCase, BaseConfig):  # type: ignore[misc]
     """``constant/<region>/solid.yaml``: the solid region (mesh, materials, the thermal and
     the mechanical problem with its supports, loads and contact pairs). Declared as a NeoFOAM
     config, so NeoFOAM's case tools (MCP ``list_configs``, ``config_schema``, ``save_case``,
@@ -119,13 +119,15 @@ def load_case(case_dir: Path = Path("."), region: Optional[str] = None) -> Solid
     """The region's :class:`SolidCase` from ``constant/<region>/solid.yaml``."""
     from neofoam_fem.case_config import load_split_case  # noqa: PLC0415
 
-    config_region = "" if region in (None, "region0") else region
+    config_region = "" if region is None or region == "region0" else region
     if (case_dir / "system" / config_region / "numerics.yaml").is_file():
         return load_split_case(case_dir, region)
     path = case_file(case_dir, region)
     if not path.is_file():
         raise FileNotFoundError(f"solidFEM needs {path}")
-    return SolidCaseConfig.load(case_dir=case_dir, mesh_region=region or "region0")
+    return cast(
+        SolidCaseConfig, SolidCaseConfig.load(case_dir=case_dir, mesh_region=region or "region0")
+    )
 
 
 def _pad3(rows: np.ndarray) -> np.ndarray:
@@ -143,13 +145,13 @@ class ConductionPort:
     def __init__(self, interface: Any) -> None:
         self.interface = interface
 
-    @coupled.sends
+    @coupled.sends  # type: ignore[misc]
     def send(self) -> NearWallTemperature:
         return NearWallTemperature(
             T=self.interface.sink_temperature(), kDelta=self.interface.heat_transfer_coefficient()
         )
 
-    @coupled.receives
+    @coupled.receives  # type: ignore[misc]
     def receive(self, data: NearWallTemperature) -> None:
         self.interface.receive(data.T, data.kDelta)
 
@@ -161,11 +163,11 @@ class ForcePort:
     def __init__(self, interface: Any) -> None:
         self.interface = interface
 
-    @coupled.sends
+    @coupled.sends  # type: ignore[misc]
     def send(self) -> WallDisplacement:
         return WallDisplacement(D=_pad3(self.interface.displacement()))
 
-    @coupled.receives
+    @coupled.receives  # type: ignore[misc]
     def receive(self, data: WallTraction) -> None:
         gdim = self.interface.coordinates().shape[1]
         self.interface.receive_traction(np.asarray(data.traction)[:, :gdim])
@@ -224,11 +226,11 @@ def create_init(
     load_solid: Callable[[Path, str | None], SolidCase] = load_case,
 ) -> StagedInitRunner:
     """Load case settings and build the solid model and its active fields."""
-    spec = spec or solidFEM
-    spec_builder = StagedInitSpec.build(spec.name)
+    active_spec = solidFEM if spec is None else spec
+    spec_builder = StagedInitSpec.build(active_spec.name)
     resolved_case_dir = case_dir or Path(".")
 
-    @spec_builder.load
+    @spec_builder.load  # type: ignore[misc]
     def load_config() -> LoadResult:
         from mpi4py import MPI  # only where a case runs: it starts MPI  # noqa: PLC0415
 
@@ -242,10 +244,12 @@ def create_init(
         _postprocess.write_on_first_process(post.config, MPI.COMM_WORLD)
         return LoadResult(
             core_models=[loop, load_solid(resolved_case_dir, region), post],
-            optional_models=spec.detect_optional_models(resolved_case_dir, region or "region0"),
+            optional_models=active_spec.detect_optional_models(
+                resolved_case_dir, region or "region0"
+            ),
         )
 
-    @spec_builder.build
+    @spec_builder.build  # type: ignore[misc]
     def build_lazy(core_models: list[Any], optional_models: list[Any]) -> list[InitStep]:
         loop, case, post = core_models
 
@@ -279,7 +283,7 @@ def create_init(
         builder.add_optional_models(optional_models)
         for optional in optional_models:
             builder.add_model(optional.spec.name, optional)
-        return builder.build()
+        return cast(list[InitStep], builder.build())
 
     return StagedInitRunner(spec_builder.finalize(), region=region)
 
@@ -292,7 +296,7 @@ solidFEM.models(solidFEMModel)  # optional: each switched on by its own file
 solidFEM.on_instantiate = _mpi.start
 
 
-@solidFEM.initializer
+@solidFEM.initializer  # type: ignore[misc]
 def initialize(self: Any) -> Context:
     """Initialize the runtime's region (the whole case when it has none) and its ports."""
     return initialize_region(self, create_init(region=self.region))
@@ -331,10 +335,10 @@ class TimeLoopPredicate:
             now = loop.state
             step = next_step(phases, now.value - now.start_time, now.end_time - now.start_time)
             loop.set_delta_t(step, adjust=False)
-        return SolutionLoopPredicate()(ctx)
+        return bool(SolutionLoopPredicate()(ctx))
 
 
-@solidFEM.execution_graph_step
+@solidFEM.execution_graph_step  # type: ignore[misc]
 def execution_graph(self: Any, ctx: Context) -> tuple[StepBuilder, Operations]:
     """The time loop: start step -> solve (T, then D; wrapped by a coupling loop) -> write ->
     the postProcess tables; the optional models place their operations themselves."""
@@ -360,13 +364,13 @@ def execution_graph(self: Any, ctx: Context) -> tuple[StepBuilder, Operations]:
     return builder, model_ops
 
 
-@solidFEM.operation(schedule=Schedule(first=True))
+@solidFEM.operation(schedule=Schedule(first=True))  # type: ignore[misc]
 def start_step(self: Any, ctx: Context) -> None:
     """Make the current state the old time; ``first``: once per time step in a coupling loop."""
     ctx.models["solid"].start_step()
 
 
-@solidFEM.operation(depends_on=["start_step"])
+@solidFEM.operation(depends_on=["start_step"])  # type: ignore[misc]
 def solve_solid(self: Any, ctx: Context) -> None:
     """Solve the temperature, then the displacement, at the end of the current step."""
     ctx.models["solid"].solve(ctx.time.delta_t, ctx.time.value)
@@ -374,7 +378,7 @@ def solve_solid(self: Any, ctx: Context) -> None:
 
 # no dependency on solve_solid: a coupling loop that wraps solve_solid leaves it outside, so it
 # writes once per time step
-@solidFEM.operation()
+@solidFEM.operation()  # type: ignore[misc]
 def write_output(self: Any, ctx: Context) -> None:
     if ctx.time.write_time:
         ctx.models["solid"].write(ctx.time.value)
@@ -393,7 +397,7 @@ def configure_solver(
     spec.models(model_family)
     spec.on_instantiate = _mpi.start
 
-    @spec.initializer
+    @spec.initializer  # type: ignore[misc]
     def initialize(self: Any) -> Context:
         return initialize_region(self, create_fields(self.region), temperature_port)
 

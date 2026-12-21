@@ -35,7 +35,7 @@ import shutil
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Optional, cast
 
 import numpy as np
 from neofoam.framework.annotations import Model
@@ -57,7 +57,7 @@ FOLDER = Path("refinement")
 
 
 @IOStrategy(YAML(CONFIG_FILE))
-class RefinementConfig(BaseConfig):
+class RefinementConfig(BaseConfig):  # type: ignore[misc]
     """``system/<region>/refinement.yaml``: refine where the stress peaks, and solve again."""
 
     patch: str = Field(description="whose highest von Mises stress counts")
@@ -173,18 +173,18 @@ refinement.labeled("Refinement where the stress peaks")
 refinement.config(RefinementConfig)
 
 
-@refinement.detect
+@refinement.detect  # type: ignore[misc]
 def detect(case_dir: Path, mesh_region: str = "region0") -> bool:
-    return (case_dir / region_file(CONFIG_FILE, mesh_region)).is_file()
+    return (case_dir / Path(region_file(CONFIG_FILE, mesh_region))).is_file()
 
 
 # NeoFOAM's default load does not validate: a typing error would go unnoticed
-@refinement.load
+@refinement.load  # type: ignore[misc]
 def load(case_dir: Path, _instance_id: str, mesh_region: str = "region0") -> RefinementConfig:
-    return RefinementConfig.load(case_dir=case_dir, mesh_region=mesh_region)
+    return cast(RefinementConfig, RefinementConfig.load(case_dir=case_dir, mesh_region=mesh_region))
 
 
-@refinement.build
+@refinement.build  # type: ignore[misc]
 def build(config: RefinementConfig) -> list[InitStep]:
     return [
         init_model(
@@ -195,7 +195,7 @@ def build(config: RefinementConfig) -> list[InitStep]:
     ]
 
 
-@refinement.operation(depends_on=["solve_solid"], before=["write_output", "post_process"])
+@refinement.operation(depends_on=["solve_solid"], before=["write_output", "post_process"])  # type: ignore[misc]
 def find_peak(ctx: Context, solid: Model[SolidModel], peak_stress: Model[PeakStress]) -> None:
     """Keep the highest stress so far, at every step."""
     peak_stress.update(ctx.time.value)
@@ -264,7 +264,7 @@ def refine_and_rerun(
             cells = None
             if comm.rank == 0:
                 cells = _prepare(case, folder, following, config, spec, marks, solid_file)
-            cells = comm.bcast(cells)
+            cells = cast(int, comm.bcast(cells))
             if cells > config.max_cells:
                 status = f"max_cells: the next mesh has {cells}"
         if comm.rank == 0:

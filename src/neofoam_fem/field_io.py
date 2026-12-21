@@ -1,10 +1,12 @@
 """Uniform field values in a static VTKHDF grid's FieldData."""
 
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Literal
+from typing import Literal, cast
 from urllib.parse import quote
 
 import numpy as np
+from numpy.typing import ArrayLike
 
 from neofoam_fem.io import Io
 
@@ -28,7 +30,7 @@ class FieldIO(Io):
     writers: Writers = Writers()
 
 
-def write_uniform(path: Path, values: dict) -> None:
+def write_uniform(path: Path, values: Mapping[str, ArrayLike]) -> None:
     """One carrier vertex. Each named field array holds exactly one tuple."""
     from vtkmodules.util.numpy_support import numpy_to_vtk  # noqa: PLC0415
     from vtkmodules.vtkCommonCore import vtkPoints  # noqa: PLC0415
@@ -44,7 +46,7 @@ def write_uniform(path: Path, values: dict) -> None:
         data = np.asarray(value, dtype=float)
         if data.ndim > 1 or not 1 <= data.size <= 3 or not np.isfinite(data).all():
             raise ValueError(f"Expected a finite uniform scalar or vector for {key}")
-        array = numpy_to_vtk(data.reshape(1, -1), deep=True)
+        array = numpy_to_vtk(data.reshape(1, -1), deep=True)  # type: ignore[no-untyped-call]
         array.SetName(quote(key, safe=""))
         grid.GetFieldData().AddArray(array)
     writer = vtkHDFWriter()
@@ -67,11 +69,11 @@ class UniformData:
             raise ValueError("Expected static VTKHDF FieldData")
         self.data = reader.GetOutputDataObject(0).GetFieldData()
 
-    def read(self, key: str, size: int = 1):
+    def read(self, key: str, size: int = 1) -> float | tuple[float, ...]:
         array = self.data.GetArray(quote(key, safe=""))
         if array is None or array.GetNumberOfTuples() != 1 or array.GetNumberOfComponents() != size:
             raise ValueError(f"Expected one FieldData tuple with {size} components for {key}")
-        values = array.GetTuple(0)
+        values = cast(tuple[float, ...], array.GetTuple(0))
         if not np.isfinite(values).all():
             raise ValueError(f"Nonfinite data for {key}")
         return values[0] if size == 1 else values

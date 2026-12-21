@@ -15,8 +15,12 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
+
+if TYPE_CHECKING:
+    from neofoam_fem.solid_model import _VtkHdfOutput
 
 
 def _solve(args: argparse.Namespace) -> None:
@@ -45,7 +49,9 @@ def _solve(args: argparse.Namespace) -> None:
         steps = None
         root = path.parent
     region = SolidRegion(case, case_dir=root.resolve())
-    writer = ResultWriter(region, Path(args.out)) if args.out else None
+    writer: ResultWriter | _VtkHdfOutput | None = (
+        ResultWriter(region, Path(args.out)) if args.out else None
+    )
     if path.is_dir() and not args.out:
         from neofoam_fem.solid_model import make_writer, output_config  # noqa: PLC0415
 

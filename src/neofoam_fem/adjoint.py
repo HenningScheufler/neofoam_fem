@@ -23,7 +23,7 @@ source ``solidObjective`` (:mod:`neofoam_fem.postprocess`) gives the value of an
 """
 
 from pathlib import Path
-from typing import Annotated, Any, Literal, Union
+from typing import Annotated, Any, Literal, Union, cast
 
 import numpy as np
 from neofoam.framework.annotations import Model
@@ -65,7 +65,7 @@ Entry = Annotated[
 
 
 @IOStrategy(YAML(CONFIG_FILE))
-class AdjointConfig(BaseConfig):
+class AdjointConfig(BaseConfig):  # type: ignore[misc]
     """``system/<region>/adjoint.yaml``: the objectives to differentiate (none: no adjoint)."""
 
     gradients: list[Entry]
@@ -118,18 +118,18 @@ adjoint = ModelSpec("adjoint").register_with(solidFEMModel).labeled("Gradients (
 adjoint.config(AdjointConfig)
 
 
-@adjoint.detect
+@adjoint.detect  # type: ignore[misc]
 def detect(case_dir: Path, mesh_region: str = "region0") -> bool:
-    return (case_dir / region_file(CONFIG_FILE, mesh_region)).is_file()
+    return (case_dir / Path(region_file(CONFIG_FILE, mesh_region))).is_file()
 
 
 # NeoFOAM's default load does not validate: a typing error would go unnoticed
-@adjoint.load
+@adjoint.load  # type: ignore[misc]
 def load(case_dir: Path, _instance_id: str, mesh_region: str = "region0") -> AdjointConfig:
-    return AdjointConfig.load(case_dir=case_dir, mesh_region=mesh_region)
+    return cast(AdjointConfig, AdjointConfig.load(case_dir=case_dir, mesh_region=mesh_region))
 
 
-@adjoint.build
+@adjoint.build  # type: ignore[misc]
 def build(config: AdjointConfig) -> list[InitStep]:
     return [
         init_model(
@@ -143,7 +143,7 @@ def build(config: AdjointConfig) -> list[InitStep]:
 # directly behind the solve, whose factorised stiffness it uses. A coupling loop would pull it
 # in, but ``check`` refuses every problem that can be coupled. The tables name no dependency of
 # their own, so they would move ahead of an operation that only comes before the output
-@adjoint.operation(depends_on=["solve_solid"], before=["write_output", "post_process"])
+@adjoint.operation(depends_on=["solve_solid"], before=["write_output", "post_process"])  # type: ignore[misc]
 def solve_adjoint(ctx: Context, solid: Model[SolidModel], gradients: Model[Gradients]) -> None:
     """Solve the adjoint problems at a write time and write the gradients."""
     if not ctx.time.write_time:

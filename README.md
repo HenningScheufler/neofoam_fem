@@ -24,10 +24,7 @@ Ruff and file checks before commits. Run `pre-commit run --all-files` for the
 same check as CI. Keep imports local when they load optional backends, start MPI,
 or break import cycles.
 
-Run `pixi run type-check` for strict mypy on `src/`. The check blocks new
-diagnostics and tracks existing ones in `scripts/mypy-baseline.json`.
-When removing existing diagnostics, refresh the baseline with
-`pixi run type-check --update-baseline` and review its diff.
+Run `pixi run type-check` for strict mypy on `src/`. Pre-commit and CI run the same check.
 
 ## Package
 
@@ -78,6 +75,22 @@ pixi run neofoam-fem multirun -case examples/thermoelastic_plate
 Source OpenFOAM and install the plugin in the NeoFOAM environment before running
 these commands. NeoFOAM also discovers `elasticsolid` and `thermalsolid` through
 `neofoam solver` and recognizes the camel-case names in `participants`.
+
+## Adjoint models
+
+Enable the optional adjoint with `system/adjoint.yaml` for a standalone solver
+or `system/<region>/adjoint.yaml` for a named region.
+
+- `elasticSolid` accepts a `gradients` list of named `stress_norm`, `compliance`,
+  or `volume_fraction` objectives. The result files contain the objective and
+  its supported mesh-node and material-density derivatives.
+- `thermalSolid` accepts `objective: mean_temperature` and an optional
+  `heat_flux_patches` list. For steady heat conduction with a temperature
+  reference, it computes derivatives with respect to the uniform volumetric
+  source and the selected prescribed heat fluxes. The thermal adjoint requires
+  a heat operator independent of a coupled conduction interface.
+
+Both write NPZ results to `results/[<region>/]gradients/` at write times.
 
 ## Environment and versions
 

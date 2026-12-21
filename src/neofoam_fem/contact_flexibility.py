@@ -136,6 +136,8 @@ class _Pair:
         reference, weights = basix.make_quadrature(
             basix.CellType.triangle, 2 * problem.settings.degree + 1
         )
+        reference = np.asarray(reference)
+        weights = np.asarray(weights)
         shape = np.column_stack([1 - reference.sum(axis=1), reference])  # (q, 3)
         cross = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
         area = (np.linalg.norm(cross, axis=1)[:, None] * weights).ravel()
@@ -208,7 +210,7 @@ class _Pair:
         edges = (x[:, 1:] - x[:, :1]).swapaxes(1, 2)
         local = np.linalg.solve(edges, (points - x[:, 0])[:, :, None])[:, :, 0]
         element = basix.ufl.element("Lagrange", "tetrahedron", problem.settings.degree)
-        basis = element.tabulate(0, local)[0]
+        basis = np.asarray(element.tabulate(0, local))[0]
         dofs = V.dofmap.list[cells]
         values = basis[:, :, None] * normal[:, None, :]
         columns = 3 * dofs[:, :, None] + np.arange(3)
@@ -311,7 +313,7 @@ class FlexibilityContactSolver:
         self._load = motions.T @ load
 
     def _factor(self, K: PETSc.Mat) -> None:
-        K.setOption(PETSc.Mat.Option.SPD, True)
+        K.setOption(PETSc.Mat.Option.SPD, True)  # type: ignore[arg-type]
         self._ksp = PETSc.KSP().create(K.comm)
         self._ksp.setOperators(K)
         self._ksp.setType("preonly")
@@ -324,7 +326,8 @@ class FlexibilityContactSolver:
     def _solve(self, rhs: np.ndarray) -> np.ndarray:
         """``K^-1 rhs`` for a block of right-hand sides."""
         comm = self._K.comm
-        B = PETSc.Mat().createDense(rhs.shape, array=np.asfortranarray(rhs), comm=comm)
+        dense = np.asfortranarray(rhs)
+        B = PETSc.Mat().createDense(rhs.shape, array=dense, comm=comm)  # type: ignore[arg-type]
         X = PETSc.Mat().createDense(rhs.shape, comm=comm)
         X.setUp()
         for matrix in (B, X):
@@ -341,7 +344,7 @@ class FlexibilityContactSolver:
         for start in range(0, n, BLOCK):
             columns = self._Ct[:, start : start + BLOCK].toarray()
             S[:, start : start + BLOCK] = self._C @ self._solve(columns)
-        return 0.5 * (S + S.T)
+        return np.asarray(0.5 * (S + S.T))
 
     @property
     def pressure(self) -> np.ndarray:

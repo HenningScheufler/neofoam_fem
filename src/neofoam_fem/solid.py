@@ -30,7 +30,7 @@ from __future__ import annotations
 
 import math
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Optional, Protocol, cast
 
 import numpy as np
 import ufl
@@ -58,6 +58,7 @@ from neofoam_fem.io import (
 )
 from neofoam_fem.mapping import SurfaceMesh
 from neofoam_fem.mesh import SolidMesh, create_mesh
+from neofoam_fem.time_steps import TimePhase, next_step
 
 __all__ = [
     "MechanicalInterface",
@@ -67,8 +68,12 @@ __all__ = [
     "ThermalProblem",
 ]
 
-_LU = {"ksp_type": "preonly", "pc_type": "lu", "pc_factor_mat_solver_type": "mumps"}
-_AMG = {
+_LU: dict[str, str | int | float | bool] = {
+    "ksp_type": "preonly",
+    "pc_type": "lu",
+    "pc_factor_mat_solver_type": "mumps",
+}
+_AMG: dict[str, str | int | float | bool] = {
     "ksp_type": "cg",
     "ksp_rtol": 1e-10,
     "ksp_max_it": 2000,
@@ -103,13 +108,15 @@ class _StepProblem(LinearProblem):
 
         with self.b.localForm() as b:
             b.set(0.0)
-        assemble_vector(self.b, self.L)
-        apply_lifting(self.b, [self.a], bcs=[self.bcs])
-        self.b.ghostUpdate(addv=PETSc.InsertMode.ADD, mode=PETSc.ScatterMode.REVERSE)
+        # DOLFINx's dispatcher omits the PETSc Vec overload from its annotations.
+        assemble_vector(self.b, cast(fem.Form, self.L))  # type: ignore[arg-type]
+        apply_lifting(self.b, [cast(fem.Form, self.a)], bcs=[self.bcs])
+        self.b.ghostUpdate(addv=PETSc.InsertMode.ADD, mode=PETSc.ScatterMode.REVERSE)  # type: ignore[arg-type]
         set_bc(self.b, self.bcs)
         self.solver.solve(self.b, self.x)
-        self.x.ghostUpdate(addv=PETSc.InsertMode.INSERT, mode=PETSc.ScatterMode.FORWARD)
-        assign(self.x, self.u)
+        self.x.ghostUpdate(addv=PETSc.InsertMode.INSERT, mode=PETSc.ScatterMode.FORWARD)  # type: ignore[arg-type]
+        # The runtime dispatcher also accepts a vector as its first argument.
+        assign(self.x, self.u)  # type: ignore[arg-type]
         return self.u
 
 
@@ -135,7 +142,10 @@ def _rigid_body_modes(V: fem.FunctionSpace) -> Any:
     la.orthonormalize(vecs)
     petsc_vecs = [
         PETSc.Vec().createWithArray(
-            v.array[: bs * index_map.size_local], bsize=bs, comm=V.mesh.comm
+            # Keep the array view so PETSc uses the existing storage.
+            v.array[: bs * index_map.size_local],  # type: ignore[arg-type]
+            bsize=bs,
+            comm=V.mesh.comm,
         )
         for v in vecs
     ]
@@ -166,22 +176,24 @@ def _facet_measures(msh: dmesh.Mesh, facets: np.ndarray) -> np.ndarray:
     if tdim == 1:
         return np.ones(len(facets))
     if tdim == 2:
-        return np.linalg.norm(x[nodes[:, 1]] - x[nodes[:, 0]], axis=1)
+        return cast(np.ndarray, np.linalg.norm(x[nodes[:, 1]] - x[nodes[:, 0]], axis=1))
     p = [x[nodes[:, i]] for i in range(nodes.shape[1])]
     if nodes.shape[1] == 3:
-        return 0.5 * np.linalg.norm(np.cross(p[1] - p[0], p[2] - p[0]), axis=1)
+        return cast(np.ndarray, 0.5 * np.linalg.norm(np.cross(p[1] - p[0], p[2] - p[0]), axis=1))
     # quadrilateral, dolfinx tensor-product vertex order (0, 1, 2, 3 with 3 opposite 0)
-    return 0.5 * np.linalg.norm(np.cross(p[1] - p[0], p[2] - p[0]), axis=1) + 0.5 * np.linalg.norm(
-        np.cross(p[1] - p[3], p[2] - p[3]), axis=1
+    return cast(
+        np.ndarray,
+        0.5 * np.linalg.norm(np.cross(p[1] - p[0], p[2] - p[0]), axis=1)
+        + 0.5 * np.linalg.norm(np.cross(p[1] - p[3], p[2] - p[3]), axis=1),
     )
 
 
 def _cell_volumes(msh: dmesh.Mesh) -> np.ndarray:
     """Volume (area, length) of every local cell."""
     W = fem.functionspace(msh, ("DG", 0))
-    w = ufl.TestFunction(W)
+    w = ufl.TestFunction(W)  # type: ignore[no-untyped-call]
     vec = fem.assemble_vector(fem.form(w * ufl.dx(domain=msh)))
-    return vec.array.copy()
+    return cast(np.ndarray, vec.array.copy())
 
 
 def _facet_cells(msh: dmesh.Mesh, facets: np.ndarray) -> np.ndarray:
@@ -209,7 +221,7 @@ def _wall_distance(msh: dmesh.Mesh, facets: np.ndarray) -> np.ndarray:
     )
     volumes = _cell_volumes(msh)[_facet_cells(msh, facets)]
     areas = _facet_measures(msh, facets)
-    return (tdim if simplex else 1) * volumes / areas
+    return cast(np.ndarray, (tdim if simplex else 1) * volumes / areas)
 
 
 def _patch_surface(
@@ -263,10 +275,10 @@ class ThermalProblem:
         transient = 1.0 if settings.transient else 0.0
 
         ds, dx = region.ds, region.dx
-        T, v = ufl.TrialFunction(self.V), ufl.TestFunction(self.V)
+        T, v = ufl.TrialFunction(self.V), ufl.TestFunction(self.V)  # type: ignore[no-untyped-call]
         k = fem.Constant(msh, mat.k)
         rho_cp = fem.Constant(msh, mat.rho * mat.cp * transient)
-        a = k * ufl.inner(ufl.grad(T), ufl.grad(v)) * dx + rho_cp / self._dt * T * v * dx
+        a = k * ufl.inner(ufl.grad(T), ufl.grad(v)) * dx + rho_cp / self._dt * T * v * dx  # type: ignore[no-untyped-call]
         L = fem.Constant(msh, settings.source) * v * dx + rho_cp / self._dt * self.T_old * v * dx
         bcs = []
         self._flux_forms: dict[str, Any] = {}
@@ -277,8 +289,8 @@ class ThermalProblem:
             if isinstance(bc, FixedTemperature):
                 dofs = fem.locate_dofs_topological(self.V, msh.topology.dim - 1, facets)
                 bcs.append(fem.dirichletbc(fem.Constant(msh, bc.T), dofs, self.V))
-                n = ufl.FacetNormal(msh)
-                self._flux_forms[name] = k * ufl.dot(ufl.grad(self.T), n) * ds(tag)
+                n = ufl.FacetNormal(msh)  # type: ignore[no-untyped-call]
+                self._flux_forms[name] = k * ufl.dot(ufl.grad(self.T), n) * ds(tag)  # type: ignore[no-untyped-call]
             elif isinstance(bc, HeatFlux):
                 q = fem.Constant(msh, bc.q)
                 if bc.factor is not None:
@@ -335,7 +347,7 @@ class ThermalProblem:
         if form is None:
             return 0.0
         local = fem.assemble_scalar(fem.form(form))
-        return _allreduce(float(local), MPI.SUM, self.region.comm)
+        return _allreduce(float(cast(float, local)), MPI.SUM, self.region.comm)
 
     def interface(self, patch: str) -> "ThermalInterface":
         """The coupling view of a ``coupledConduction`` patch, built once per patch."""
@@ -380,7 +392,7 @@ class ThermalInterface:
 
     def heat_transfer_coefficient(self) -> np.ndarray:
         """``k / delta`` at the patch dofs."""
-        return self._h
+        return cast(np.ndarray, self._h)
 
     def wall_temperature(self) -> np.ndarray:
         return np.array(self._problem.T.x.array[self.dofs])
@@ -484,13 +496,13 @@ class MechanicalProblem:
             self.dT = self.partner_temperature - fem.Constant(msh, settings.T_ref)
 
         ds, dx = region.ds, region.dx
-        n = ufl.FacetNormal(msh)
-        u, v = ufl.TrialFunction(self.V), ufl.TestFunction(self.V)
+        n = ufl.FacetNormal(msh)  # type: ignore[no-untyped-call]
+        u, v = ufl.TrialFunction(self.V), ufl.TestFunction(self.V)  # type: ignore[no-untyped-call]
         gravity = np.zeros(gdim)
         gravity[: min(gdim, len(settings.gravity))] = settings.gravity[:gdim]
         g = fem.Constant(msh, gravity)
 
-        loads = rho * ufl.dot(g, v) * dx + beta * self.dT * ufl.div(v) * dx
+        loads = rho * ufl.dot(g, v) * dx + beta * self.dT * ufl.div(v) * dx  # type: ignore[no-untyped-call]
         bcs = []
         for name, bc in settings.patches.items():
             tag = region.mesh.tag(name)
@@ -509,24 +521,24 @@ class MechanicalProblem:
                         raise ValueError(f"patch {name!r}: component {comp} on a {gdim}D mesh")
                     dofs = fem.locate_dofs_topological(self.V.sub(i), fdim, facets)
                     value = bc.values[index] if bc.values else 0.0
-                    bcs.append(fem.dirichletbc(value, dofs, self.V.sub(i)))
+                    bcs.append(fem.dirichletbc(np.asarray(value), dofs, self.V.sub(i)))
             elif isinstance(bc, Traction):
                 t = fem.Constant(msh, np.array(bc.value[:gdim], dtype=float))
-                loads += ufl.dot(t, v) * ds(tag)
+                loads += ufl.dot(t, v) * ds(tag)  # type: ignore[no-untyped-call]
             elif isinstance(bc, Pressure):
-                loads += -fem.Constant(msh, bc.p) * ufl.dot(n, v) * ds(tag)
+                loads += -fem.Constant(msh, bc.p) * ufl.dot(n, v) * ds(tag)  # type: ignore[no-untyped-call]
             elif isinstance(bc, CoupledForce):
                 # initial pressure as a traction at the patch dofs, replaced on receive
                 dofs = fem.locate_dofs_topological(self.V, fdim, facets)
                 normals = _dof_normals(region.mesh, name, self.V, dofs)
                 values = self.coupled_traction.x.array.reshape(-1, gdim)
                 values[dofs] = -bc.p * normals
-                loads += ufl.dot(self.coupled_traction, v) * ds(tag)
+                loads += ufl.dot(self.coupled_traction, v) * ds(tag)  # type: ignore[no-untyped-call]
 
         if settings.dynamic:
             a, L = self._dynamic_forms(u, v, rho, loads)
         else:
-            a = ufl.inner(self.sigma(u), self.eps(v)) * dx
+            a = ufl.inner(self.sigma(u), self.eps(v)) * dx  # type: ignore[no-untyped-call]
             L = loads
         iterative = settings.linear_solver == "iterative"
         self.a, self.L, self.bcs = a, L, bcs
@@ -582,29 +594,29 @@ class MechanicalProblem:
 
     @staticmethod
     def eps(u: Any) -> Any:
-        return ufl.sym(ufl.grad(u))
+        return ufl.sym(ufl.grad(u))  # type: ignore[no-untyped-call]
 
     def sigma(self, u: Any) -> Any:
         """Mechanical stress (without the thermal part), in the mesh dimension."""
         e = self.eps(u)
-        return self._lam * ufl.tr(e) * ufl.Identity(self.gdim) + 2 * self._mu * e
+        return self._lam * ufl.tr(e) * ufl.Identity(self.gdim) + 2 * self._mu * e  # type: ignore[no-untyped-call]
 
     def stress(self) -> Any:
         """The full 3x3 Cauchy stress of the current ``u`` and ``T`` (UFL expression)."""
-        s = self.sigma(self.u) - self._beta * self.dT * ufl.Identity(self.gdim)
+        s = self.sigma(self.u) - self._beta * self.dT * ufl.Identity(self.gdim)  # type: ignore[no-untyped-call]
         if self.gdim == 3:
             return s
         if self._plane_stress:
             s_zz: Any = 0.0
         else:  # plane strain: eps_zz = 0
-            s_zz = self._lam * ufl.tr(self.eps(self.u)) - self._beta * self.dT
-        return ufl.as_matrix([[s[0, 0], s[0, 1], 0.0], [s[1, 0], s[1, 1], 0.0], [0.0, 0.0, s_zz]])
+            s_zz = self._lam * ufl.tr(self.eps(self.u)) - self._beta * self.dT  # type: ignore[no-untyped-call]
+        return ufl.as_matrix([[s[0, 0], s[0, 1], 0.0], [s[1, 0], s[1, 1], 0.0], [0.0, 0.0, s_zz]])  # type: ignore[no-untyped-call]
 
     def von_mises(self) -> fem.Function:
         """The von Mises stress, interpolated into DG of degree ``degree - 1``."""
         s = self.stress()
-        dev = s - ufl.tr(s) / 3 * ufl.Identity(3)
-        vm = ufl.sqrt(1.5 * ufl.inner(dev, dev))
+        dev = s - ufl.tr(s) / 3 * ufl.Identity(3)  # type: ignore[no-untyped-call]
+        vm = ufl.sqrt(1.5 * ufl.inner(dev, dev))  # type: ignore[no-untyped-call]
         if self._von_mises is None:
             W = fem.functionspace(self.region.mesh.mesh, ("DG", max(self.settings.degree - 1, 0)))
             self._von_mises = fem.Function(W, name="von_mises")
@@ -635,13 +647,13 @@ class MechanicalProblem:
         beta = (1 + alpha_f - alpha_m) ** 2 / 4
         c0 = 1 / (beta * dt**2)
         a_new = c0 * (u - self.u_old - dt * self.v_old) - (1 - 2 * beta) / (2 * beta) * self.a_old
-        inertia = rho * ufl.dot((1 - alpha_m) * a_new + alpha_m * self.a_old, v) * dx
+        inertia = rho * ufl.dot((1 - alpha_m) * a_new + alpha_m * self.a_old, v) * dx  # type: ignore[no-untyped-call]
         stiffness = (
-            ufl.inner((1 - alpha_f) * self.sigma(u) + alpha_f * self.sigma(self.u_old), self.eps(v))
+            ufl.inner((1 - alpha_f) * self.sigma(u) + alpha_f * self.sigma(self.u_old), self.eps(v))  # type: ignore[no-untyped-call]
             * dx
         )
         form = inertia + stiffness - loads
-        return ufl.lhs(form), ufl.rhs(form)
+        return ufl.lhs(form), ufl.rhs(form)  # type: ignore[no-untyped-call]
 
     def _update_kinematics(self) -> None:
         dt = float(self._dt.value)
@@ -706,7 +718,7 @@ def _dof_normals(mesh: SolidMesh, patch: str, V: fem.FunctionSpace, dofs: np.nda
         sums[fdofs] += nrm
     result = sums[dofs]
     result /= np.linalg.norm(result, axis=1)[:, None]
-    return result[:, :gdim]
+    return cast(np.ndarray, result[:, :gdim])
 
 
 class MechanicalInterface:
@@ -749,6 +761,10 @@ class MechanicalInterface:
 # the region
 
 
+class _OutputWriter(Protocol):
+    def write(self, time: float) -> None: ...
+
+
 class SolidRegion:
     """A solid region: the thermal and/or mechanical problem of a :class:`SolidCase`."""
 
@@ -781,8 +797,8 @@ class SolidRegion:
             raise ValueError(
                 f"unknown patches {sorted(unknown)}; the mesh has {sorted(mesh.patches)}"
             )
-        self.ds = ufl.Measure("ds", domain=msh, subdomain_data=mesh.facet_tags)
-        self.dx = ufl.Measure("dx", domain=msh)
+        self.ds = ufl.Measure("ds", domain=msh, subdomain_data=mesh.facet_tags)  # type: ignore[no-untyped-call]
+        self.dx = ufl.Measure("dx", domain=msh)  # type: ignore[no-untyped-call]
         self.thermal = ThermalProblem(self) if case.thermal else None
         self.mechanical = MechanicalProblem(self) if case.mechanical else None
         #: the time at the end of the step that :meth:`solve` solves, set by its caller
@@ -808,7 +824,12 @@ class SolidRegion:
         if self.mechanical:
             self.mechanical.solve(dt)
 
-    def run(self, writer: Optional["ResultWriter"] = None, *, time_control=None) -> SolidResult:
+    def run(
+        self,
+        writer: _OutputWriter | None = None,
+        *,
+        time_control: tuple[float, float, float, list[TimePhase]] | None = None,
+    ) -> SolidResult:
         """Solve standalone: steady, or the transient/dynamic run to ``end_time``."""
         thermal = self.case.thermal
         mechanical = self.case.mechanical
@@ -823,13 +844,13 @@ class SolidRegion:
         settings = thermal if thermal is not None and thermal.transient else mechanical
         assert settings is not None
         dt, end = settings.dt, settings.end_time
+        phases: list[TimePhase]
         if time_control is None:
             start, end, phases = 0.0, max(1, int(round(end / dt))) * dt, []
         else:
             start, end, dt, phases = time_control
             if dt <= 0 or end <= start:
                 raise ValueError("time control requires positive deltaT and endTime > startTime")
-        from neofoam_fem.time_steps import next_step  # noqa: PLC0415
 
         self.time = start
         while self.time < end - 1e-10 * dt:
@@ -850,7 +871,7 @@ class SolidRegion:
         other, so without this their memory waits for Python's cycle collector)."""
         for problem in (self.thermal, self.mechanical):
             if problem is not None and problem._problem is not None:
-                problem._problem.__del__()
+                problem._problem.__del__()  # type: ignore[no-untyped-call]
                 problem._problem = None
 
     # coupling views ---------------------------------------------------------------------------
@@ -869,7 +890,8 @@ class SolidRegion:
 
     def volume(self) -> float:
         one = fem.Constant(self.mesh.mesh, 1.0)
-        return _allreduce(float(fem.assemble_scalar(fem.form(one * self.dx))), MPI.SUM, self.comm)
+        local = cast(float, fem.assemble_scalar(fem.form(one * self.dx)))
+        return _allreduce(float(local), MPI.SUM, self.comm)
 
     def result(self) -> SolidResult:
         """Scalar results of the current state."""
@@ -882,7 +904,9 @@ class SolidRegion:
             values["T_max"] = _allreduce(_local_max(local), MPI.MAX, comm)
             values["T_min"] = _allreduce(_local_min(local), MPI.MIN, comm)
             integral = fem.assemble_scalar(fem.form(T * self.dx))
-            values["T_mean"] = _allreduce(float(integral), MPI.SUM, comm) / values["volume"]
+            values["T_mean"] = (
+                _allreduce(float(cast(float, integral)), MPI.SUM, comm) / values["volume"]
+            )
             values["Q_in"] = sum(self.thermal.heat_flow(p) for p in self.mesh.patches)
         if self.mechanical:
             gdim = self.mechanical.gdim

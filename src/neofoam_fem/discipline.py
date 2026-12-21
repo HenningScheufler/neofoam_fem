@@ -232,7 +232,7 @@ def _make_discipline(case: SolidCaseFunction) -> "Discipline":
     from gemseo.core.discipline import Discipline  # noqa: PLC0415
     from numpy import array  # noqa: PLC0415
 
-    class _SolidDiscipline(Discipline):
+    class _SolidDiscipline(Discipline):  # type: ignore[misc]
         """GEMSEO view of a SolidCaseFunction: scalar inputs and outputs as 1-element arrays."""
 
         def __init__(self, case: SolidCaseFunction) -> None:

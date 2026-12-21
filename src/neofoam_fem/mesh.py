@@ -40,7 +40,7 @@ class SolidMesh:
 
     @property
     def gdim(self) -> int:
-        return self.mesh.geometry.dim
+        return int(self.mesh.geometry.dim)
 
     @property
     def tdim(self) -> int:
@@ -87,11 +87,15 @@ def tag_boundary(
 
 
 def _box_markers(lo: np.ndarray, hi: np.ndarray) -> dict[str, Callable[[np.ndarray], np.ndarray]]:
-    markers = {}
+    markers: dict[str, Callable[[np.ndarray], np.ndarray]] = {}
     tol = 1e-10 * float(np.max(hi - lo))
+
+    def marker(axis: int, boundary: float) -> Callable[[np.ndarray], np.ndarray]:
+        return lambda x: np.isclose(x[axis], boundary, atol=tol)
+
     for axis, name in enumerate("xyz"[: len(lo)]):
-        markers[f"{name}min"] = lambda x, a=axis: np.isclose(x[a], lo[a], atol=tol)
-        markers[f"{name}max"] = lambda x, a=axis: np.isclose(x[a], hi[a], atol=tol)
+        markers[f"{name}min"] = marker(axis, lo[axis])
+        markers[f"{name}max"] = marker(axis, hi[axis])
     return markers
 
 
@@ -171,7 +175,7 @@ def _file_position(model: Any, tdim: int) -> np.ndarray:
         ]
     )
     order = np.argsort(in_file)
-    return order[np.searchsorted(in_file, taken, sorter=order)]
+    return np.asarray(order[np.searchsorted(in_file, taken, sorter=order)])
 
 
 def step_to_msh(

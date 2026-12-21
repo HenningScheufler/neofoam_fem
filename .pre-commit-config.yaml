@@ -22,4 +22,4 @@ repos:
         entry: pixi run type-check
         language: system
         pass_filenames: false
-        files: '^(src/.*\.py|scripts/(check_types\.py|mypy-baseline\.json)|pyproject\.toml|pixi\.(toml|lock))$'
+        files: '^(src/.*\.py|pyproject\.toml|pixi\.(toml|lock))$'

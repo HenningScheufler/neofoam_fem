@@ -20,7 +20,7 @@ facets (:func:`with_contact_ghosts`, applied when the region reads its mesh).
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import basix
 import numpy as np
@@ -170,7 +170,8 @@ class NitscheContactSolver:
 
         trial = problem.a.arguments()[1]
         self._a = fem.form(problem.a)
-        self._F = fem.form(ufl.replace(problem.a, {trial: problem.u}) - problem.L)
+        residual = ufl.replace(problem.a, {trial: problem.u})  # type: ignore[no-untyped-call]
+        self._F = fem.form(residual - problem.L)
         prescribed = fem.Function(V)
         prescribed.x.array[:] = np.nan
         for bc in problem.bcs:
@@ -205,7 +206,7 @@ class NitscheContactSolver:
                 settings |= {"ksp_type": method, "ksp_rtol": KRYLOV_RTOL}
                 settings |= {"ksp_gmres_restart": 200, "ksp_error_if_not_converged": False}
             for key, value in settings.items():
-                options[prefix + key] = value
+                options.setValue(prefix + key, value)
             ksp.setFromOptions()
             ksp.setOperators(self._A)
             self._linear_solvers.append(ksp)
@@ -263,7 +264,9 @@ class NitscheContactSolver:
         pressure = np.maximum(-self._gamma / h[:, None] * gap - sigma_n, 0.0)
         _, weights = basix.make_quadrature(basix.CellType.triangle, QUADRATURE_DEGREE)
         entities = np.asarray(contact.entities[i]).reshape(-1, 2)[:facets]
-        areas = _facet_areas(self.problem.V.mesh, entities)[:, None] * 2 * weights[None, :]
+        areas = (
+            _facet_areas(self.problem.V.mesh, entities)[:, None] * 2 * np.asarray(weights)[None, :]
+        )
         return pressure, gap, areas
 
     def _closed(self) -> np.ndarray:
@@ -317,8 +320,8 @@ class NitscheContactSolver:
             local.set(0.0)
             # with the ghosts: a facet adds to the dofs of the opposite surface
             self._contact.assemble_vector(local.array_w, V)
-        assemble_vector(b, self._F)
-        b.ghostUpdate(addv=PETSc.InsertMode.ADD, mode=PETSc.ScatterMode.REVERSE)
+        assemble_vector(b, self._F)  # type: ignore[arg-type]
+        b.ghostUpdate(addv=PETSc.InsertMode.ADD, mode=PETSc.ScatterMode.REVERSE)  # type: ignore[arg-type]
         free = b.array_r.copy()
         free[self._fixed_owned] = 0.0
         return float(np.sqrt(self._sum(float(free @ free))))
@@ -351,7 +354,7 @@ class NitscheContactSolver:
             setups += int(rebuild)
             ksp.solve(b, dx)
             iterations += ksp.getIterationNumber()
-            if ksp.getConvergedReason() > 0:
+            if int(cast(int, ksp.getConvergedReason())) > 0:
                 return iterations, setups
             rebuild = True
         raise RuntimeError(f"contact: the linear solver failed ({ksp.getConvergedReason()})")

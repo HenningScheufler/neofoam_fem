@@ -261,7 +261,7 @@ class FixedComponents(Io):
     values: tuple[float, ...] = ()
 
     @model_validator(mode="after")
-    def check_values(self):
+    def check_values(self) -> "FixedComponents":
         if self.values and len(self.values) != len(self.components):
             raise ValueError("Expected one value per component")
         return self

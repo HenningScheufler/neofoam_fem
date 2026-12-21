@@ -5,12 +5,17 @@ In a module of its own, so an optional model can name the type of what it gets i
     def step(ctx: Context, solid: Model[SolidModel]) -> None: ...
 """
 
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any, Optional
 
 import numpy as np
 
+from neofoam_fem.field_io import FieldIO, Results
 from neofoam_fem.io import SolidCase
+
+if TYPE_CHECKING:
+    from neofoam_fem.solid import ResultWriter, SolidRegion
 
 __all__ = ["SolidModel"]
 
@@ -29,7 +34,7 @@ class SolidModel:
         path = case_dir / "system/controlDict.yaml"
         control = read_yaml(path) if path.exists() else {}
         self._output = output_config(control, case_dir, self.results / "solid.vtkhdf")
-        self._writer = None
+        self._writer: ResultWriter | _VtkHdfOutput | None = None
 
     def start_step(self) -> None:
         self.region.start_step()
@@ -115,9 +120,9 @@ class _VtkHdfOutput:
         pass
 
 
-def output_config(control, root, default=None):
-    from neofoam_fem.field_io import FieldIO, Results  # noqa: PLC0415
-
+def output_config(
+    control: Mapping[str, Any], root: Path, default: Path | None = None
+) -> Results | None:
     if "fieldIO" not in control:
         return Results(type="vtkhdf", file=default) if default else None
     results = FieldIO.model_validate(control["fieldIO"]).writers.results
@@ -126,7 +131,7 @@ def output_config(control, root, default=None):
     return None
 
 
-def make_writer(region, output):
+def make_writer(region: "SolidRegion", output: Results) -> "ResultWriter | _VtkHdfOutput":
     from neofoam_fem.solid import ResultWriter  # noqa: PLC0415
 
     if output.type == "vtx":

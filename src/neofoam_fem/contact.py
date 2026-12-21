@@ -19,14 +19,13 @@ than ``search_distance`` from it are never in contact.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 import ufl
 from dolfinx import fem
 from dolfinx import mesh as dmesh
 from dolfinx.fem.petsc import apply_lifting, assemble_matrix, assemble_vector, set_bc
-from mpi4py import MPI
 from petsc4py import PETSc
 from scipy.spatial import cKDTree
 
@@ -71,7 +70,7 @@ class ContactPairs:
     def gaps(self, u: np.ndarray) -> np.ndarray:
         """Gaps for the displacement ``u`` (nodes x 3)."""
         rel = u[self.slave] - np.einsum("nk,nkd->nd", self.weights, u[self.master])
-        return self.gap0 + np.einsum("nd,nd->n", rel, self.normal)
+        return np.asarray(self.gap0 + np.einsum("nd,nd->n", rel, self.normal))
 
 
 def _master_triangles(
@@ -128,10 +127,9 @@ def build_pairs(problem: "MechanicalProblem", contact: Contact) -> ContactPairs:
 
     # lumped slave areas with the scalar space of V's degree: P2 vertices get 0, mid-edges A/3
     Q = fem.functionspace(msh, ("Lagrange", problem.settings.degree))
-    area = assemble_vector(
-        fem.form(ufl.TestFunction(Q) * region.ds(region.mesh.tag(contact.slave)))
-    )
-    area.ghostUpdate(addv=PETSc.InsertMode.ADD, mode=PETSc.ScatterMode.REVERSE)
+    test = ufl.TestFunction(Q)  # type: ignore[no-untyped-call]
+    area = assemble_vector(fem.form(test * region.ds(region.mesh.tag(contact.slave))))
+    area.ghostUpdate(addv=PETSc.InsertMode.ADD, mode=PETSc.ScatterMode.REVERSE)  # type: ignore[arg-type]
     area_array = area.array.copy()
     area.destroy()
     slave = fem.locate_dofs_topological(V, fdim, slave_facets)
@@ -215,17 +213,17 @@ class ContactSolver:
         self._A.assemble()
         self._b = assemble_vector(self._L)
         apply_lifting(self._b, [self._a], bcs=[self._bcs])
-        self._b.ghostUpdate(addv=PETSc.InsertMode.ADD, mode=PETSc.ScatterMode.REVERSE)
+        self._b.ghostUpdate(addv=PETSc.InsertMode.ADD, mode=PETSc.ScatterMode.REVERSE)  # type: ignore[arg-type]
         set_bc(self._b, self._bcs)
         from neofoam_fem.solid import _AMG, _LU, _rigid_body_modes  # noqa: PLC0415
 
-        self._ksp = PETSc.KSP().create(MPI.COMM_SELF)
+        self._ksp = PETSc.KSP().create(PETSc.COMM_SELF)
         prefix = f"nfm_contact_{id(self)}_"
         self._ksp.setOptionsPrefix(prefix)
         options = PETSc.Options()
         self._iterative = problem.settings.linear_solver == "iterative"
         for key, value in (_AMG if self._iterative else _LU).items():
-            options[prefix + key] = value
+            options.setValue(prefix + key, value)
         self._ksp.setFromOptions()
         self._null = _rigid_body_modes(V) if self._iterative else None
         if self._iterative:
@@ -233,7 +231,7 @@ class ContactSolver:
             # test is relative to ||b||, so a good start saves iterations, not accuracy)
             self._ksp.setInitialGuessNonzero(True)
 
-    def _penalty(self, active: list[np.ndarray]) -> tuple[PETSc.Mat, np.ndarray]:
+    def _penalty(self, active: list[np.ndarray]) -> tuple[PETSc.Mat | None, np.ndarray]:
         """Penalty matrix and right-hand side of the active pairs."""
         n = self._A.getSize()[0]
         rows, cols, vals = [], [], []
@@ -263,12 +261,12 @@ class ContactSolver:
         np.add.at(rhs, r[moved], -v[moved] * self._fixed_values[q[moved]])
         use = free_row & ~self._fixed[q]
         rhs[self._fixed] = 0.0
-        P = PETSc.Mat().createAIJ([n, n], comm=MPI.COMM_SELF)
+        P = PETSc.Mat().createAIJ((n, n), comm=PETSc.COMM_SELF)
         counts = np.bincount(r[use], minlength=n).astype(np.int32)
         P.setPreallocationNNZ(np.minimum(counts, n))
-        P.setOption(PETSc.Mat.Option.NEW_NONZERO_ALLOCATION_ERR, False)
+        P.setOption(PETSc.Mat.Option.NEW_NONZERO_ALLOCATION_ERR, False)  # type: ignore[arg-type]
         for i, j, val in zip(r[use], q[use], v[use], strict=True):
-            P.setValue(int(i), int(j), float(val), addv=PETSc.InsertMode.ADD_VALUES)
+            P.setValue(int(i), int(j), float(val), addv=PETSc.InsertMode.ADD_VALUES)  # type: ignore[arg-type]
         P.assemble()
         return P, rhs
 
@@ -311,7 +309,8 @@ class ContactSolver:
                 A.axpy(1.0, P, structure=PETSc.Mat.Structure.DIFFERENT_NONZERO_PATTERN)
                 P.destroy()
             b = self._b.copy()
-            b.array[:] += rhs
+            b_values = cast(np.ndarray, np.asarray(b.array))
+            b_values[:] += rhs
             if self._null is not None:
                 A.setNearNullSpace(self._null)
             self._ksp.setOperators(A)

@@ -55,7 +55,7 @@ def objective_gradient(
         adjoint = (
             problem.u if _is_self_adjoint(problem, objective) else _adjoint(problem, functional)
         )
-        functional += ufl.action(problem.L - ufl.action(problem.a, problem.u), adjoint)
+        functional += ufl.action(problem.L - ufl.action(problem.a, problem.u), adjoint)  # type: ignore[no-untyped-call]
     gradients = {}
     density, settings = problem.density, problem.settings.density
     if density is not None:
@@ -70,7 +70,7 @@ def _functional(problem: MechanicalProblem, objective: Objective) -> tuple[float
     if isinstance(objective, StressNorm):
         return _stress_norm(problem, objective)
     if isinstance(objective, Compliance):
-        work = ufl.action(problem.L, problem.u)
+        work = ufl.action(problem.L, problem.u)  # type: ignore[no-untyped-call]
         return _integral(problem.region, work), work
     return _volume_fraction(problem)
 
@@ -91,8 +91,9 @@ def _stress_norm(problem: MechanicalProblem, objective: StressNorm) -> tuple[flo
     region = problem.region
     ds = region.ds(region.mesh.tag(objective.patch), metadata=_QUADRATURE)
     stress = problem.stress()
-    deviator = stress - ufl.tr(stress) / 3 * ufl.Identity(3)
-    squared = 1.5 * ufl.inner(deviator, deviator)  # of the von Mises stress
+    deviator = stress - ufl.tr(stress) / 3 * ufl.Identity(3)  # type: ignore[no-untyped-call]
+    # Squared von Mises stress.
+    squared = 1.5 * ufl.inner(deviator, deviator)  # type: ignore[no-untyped-call]
     # relative to the largest stress: its power would overflow
     largest = region.comm.allreduce(float(np.max(problem.von_mises().x.array)), op=MPI.MAX)
     power = (squared / largest**2) ** (objective.power / 2) * ds
@@ -144,7 +145,7 @@ def _adjoint(problem: MechanicalProblem, functional: Any) -> fem.Function:
     assert solved is not None  # only contact problems have none
     adjoint = fem.Function(problem.V)
     load = fem.Function(problem.V)
-    derivative = ufl.derivative(functional, problem.u, ufl.TestFunction(problem.V))
+    derivative = ufl.derivative(functional, problem.u, ufl.TestFunction(problem.V))  # type: ignore[no-untyped-call]
     fem.assemble_vector(load.x.array, fem.form(derivative))
     load.x.scatter_reverse(la.InsertMode.add)
     for support in problem.bcs:  # a supported displacement does not change with the shape
@@ -158,9 +159,11 @@ def _adjoint(problem: MechanicalProblem, functional: Any) -> fem.Function:
 def _node_derivative(region: SolidRegion, functional: Any) -> np.ndarray:
     """The derivative of *functional* with respect to the mesh nodes, in the mesh file's order."""
     mesh = region.mesh.mesh
-    nodes = fem.functionspace(mesh, mesh.ufl_domain().ufl_coordinate_element())
-    movement = ufl.TestFunction(nodes)
-    derivative = ufl.derivative(functional, ufl.SpatialCoordinate(mesh), movement)
+    domain = mesh.ufl_domain()
+    assert domain is not None
+    nodes = fem.functionspace(mesh, domain.ufl_coordinate_element())  # type: ignore[no-untyped-call]
+    movement = ufl.TestFunction(nodes)  # type: ignore[no-untyped-call]
+    derivative = ufl.derivative(functional, ufl.SpatialCoordinate(mesh), movement)  # type: ignore[no-untyped-call]
     values = fem.assemble_vector(fem.form(derivative)).array.reshape(-1, mesh.geometry.dim)
     in_file = np.empty(len(values), dtype=np.int64)
     in_file[nodes.dofmap.list] = mesh.geometry.input_global_indices[mesh.geometry.dofmap]

@@ -232,7 +232,9 @@ def test_an_unsupported_case_is_refused_before_the_solve(
 def test_neofoam_lists_the_adjoint_as_an_optional_model() -> None:
     from neofoam.framework.solver.configurations import model_catalog  # noqa: PLC0415
 
-    (entry,) = [entry for entry in model_catalog(solidFEM) if entry.name == "adjoint"]
+    from neofoam_fem.solver.elasticSolid import elasticSolid  # noqa: PLC0415
+
+    (entry,) = [entry for entry in model_catalog(elasticSolid) if entry.name == "adjoint"]
 
     assert not entry.required
     assert [config.__name__ for config in entry.dicts] == ["AdjointConfig"]

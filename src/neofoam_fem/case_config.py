@@ -2,7 +2,7 @@
 
 import csv
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal, cast
 
 import numpy as np
 import yaml
@@ -55,19 +55,19 @@ class CsvFactor(Io):
     interpolation: Literal["linear"] = "linear"
     period: float | None = None
 
-    def load(self, root: Path) -> dict:
+    def load(self, root: Path) -> dict[str, Any]:
         with (root / self.file).open(newline="") as stream:
             rows = csv.DictReader(stream)
             points = [(float(row[self.time_column]), float(row[self.value_column])) for row in rows]
         return TimeFactor(points=points, period=self.period).model_dump()
 
 
-def read_yaml(path: Path) -> dict:
-    return yaml.safe_load(path.read_text())
+def read_yaml(path: Path) -> dict[str, Any]:
+    return cast(dict[str, Any], yaml.safe_load(path.read_text()))
 
 
 def load_split_case(root: Path, region: str | None = None) -> SolidCase:
-    region = "" if region in (None, "region0") else region
+    region = "" if region is None or region == "region0" else region
     physics = read_yaml(root / "constant" / region / "solid.yaml")
     control_path = root / "system/controlDict.yaml"
     control = read_yaml(control_path) if control_path.exists() else {}
@@ -96,7 +96,7 @@ def load_split_case(root: Path, region: str | None = None) -> SolidCase:
             factor = bc.get("factor")
             if isinstance(factor, dict) and factor.get("source") == "csv":
                 bc["factor"] = CsvFactor.model_validate(factor).load(root)
-        field = schema.model_validate(field)
+        field_config = schema.model_validate(field)
         option_values = options.model_dump(exclude={"scheme"})
         initial_key = "T_init" if name == "thermal" else "initial_displacement"
         overlap = settings.keys() & (
@@ -106,12 +106,14 @@ def load_split_case(root: Path, region: str | None = None) -> SolidCase:
             raise ValueError(
                 f"move {name} settings out of solid.yaml: {', '.join(sorted(overlap))}"
             )
-        settings.update(option_values, patches=field.boundaryField)
-        settings[initial_key] = field.internalField
+        settings.update(option_values, patches=field_config.boundaryField)
+        settings[initial_key] = field_config.internalField
     return SolidCase.model_validate(physics)
 
 
-def external_field(root: Path, data: UniformData, name: str, field: dict, dim: int) -> dict:
+def external_field(
+    root: Path, data: UniformData, name: str, field: dict[str, Any], dim: int
+) -> dict[str, Any]:
     if field.keys() != {"boundaryField"}:
         raise ValueError(f"{name}.yaml must contain only boundaryField")
     thermal = name == "T"
@@ -167,7 +169,9 @@ def external_field(root: Path, data: UniformData, name: str, field: dict, dim: i
         if bc:
             raise ValueError(f"Unexpected options for {prefix}: {list(bc)}")
         patches[patch] = resolved
-    initial = data.read(name + "/internalField", 1 if thermal else dim)
+    initial: float | tuple[float, ...] | list[float] = data.read(
+        name + "/internalField", 1 if thermal else dim
+    )
     if not thermal and dim == 1:
-        initial = [initial]
+        initial = [cast(float, initial)]
     return dict(internalField=initial, boundaryField=patches)

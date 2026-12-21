@@ -55,7 +55,8 @@ class CellDensity:
     def derivative(self, functional: Any) -> np.ndarray:
         """The derivative of *functional* by the values of the file, in the file's order; all of
         it on every process."""
-        form = ufl.derivative(functional, self.filtered, ufl.TestFunction(self._space))
+        test = ufl.TestFunction(self._space)  # type: ignore[no-untyped-call]
+        form = ufl.derivative(functional, self.filtered, test)  # type: ignore[no-untyped-call]
         by_filtered = fem.assemble_vector(fem.form(form)).array[: self._n_owned]
         return _sum(self._comm, self._filter.T @ by_filtered)
 
@@ -85,7 +86,8 @@ def _filter(
         return csr_matrix((np.ones(n), (np.arange(n), in_file)), shape=(n, n_cells))
     centres, volumes = np.zeros((n_cells, 3)), np.zeros(n_cells)
     centres[in_file] = space.tabulate_dof_coordinates()[:n]
-    volumes[in_file] = fem.assemble_vector(fem.form(ufl.TestFunction(space) * ufl.dx)).array[:n]
+    test = ufl.TestFunction(space)  # type: ignore[no-untyped-call]
+    volumes[in_file] = fem.assemble_vector(fem.form(test * ufl.dx)).array[:n]
     centres, volumes = _sum(space.mesh.comm, centres), _sum(space.mesh.comm, volumes)
     tree, own = cKDTree(centres), cKDTree(centres[in_file])
     pairs = own.sparse_distance_matrix(tree, radius, output_type="ndarray")

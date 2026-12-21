@@ -69,7 +69,7 @@ snakemake = ">=9.27.1,<10"
 gemseo = ">=6.3,<7"
 
 [tasks]
-type-check = "python scripts/check_types.py"
+type-check = "mypy"
 # Installing the package is what registers its entry points with neofoam.
 install-plugin = 'pip install -e . --no-build-isolation --no-deps'
 # With OpenFOAM sourced (neofoam's bindings link it), under the memory cap; the tests marked
