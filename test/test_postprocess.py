@@ -134,10 +134,19 @@ def test_contact_force_and_a_body_selection(tmp_path: Path) -> None:
     assert upper.value == pytest.approx(P, rel=0.02)
 
 
-def test_a_run_writes_the_declared_tables(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "command",
+    [
+        [sys.executable, "-m", "neofoam_fem.cli", "thermoelasticSolid"],
+        ["neofoam", "solver", "thermoelasticsolid"],
+    ],
+)
+def test_a_run_writes_the_declared_tables(tmp_path: Path, command: list[str]) -> None:
     (tmp_path / "constant").mkdir()
     (tmp_path / "system").mkdir()
-    (tmp_path / "constant/solid.yaml").write_text(yaml.safe_dump(_cantilever_spec()))
+    solid = _cantilever_spec()
+    solid["thermal"] = {"degree": 2, "patches": {"xmin": {"type": "fixedTemperature", "T": 293.15}}}
+    (tmp_path / "constant/solid.yaml").write_text(yaml.safe_dump(solid))
     control = {"startTime": 0.0, "endTime": 1.0, "deltaT": 1.0, "writeInterval": 1.0}
     (tmp_path / "system/controlDict.yaml").write_text(yaml.safe_dump(control))
     tables = [
@@ -151,7 +160,7 @@ def test_a_run_writes_the_declared_tables(tmp_path: Path) -> None:
     (tmp_path / "system/postProcess.yaml").write_text(yaml.safe_dump({"tables": tables}))
 
     run = subprocess.run(
-        [sys.executable, "-c", "from neofoam_fem.region import run; run()"],
+        command,
         cwd=tmp_path,
         capture_output=True,
         text=True,
@@ -164,6 +173,7 @@ def test_a_run_writes_the_declared_tables(tmp_path: Path) -> None:
     *_, last = rows
     assert float(last[-1]) == pytest.approx(FORCE, rel=1e-8)
     assert (tmp_path / "postProcessing/von_mises_max.csv").is_file()
+    assert (tmp_path / "results/solid.vtkhdf").is_file()
 
 
 def test_mcp_lists_the_solid_sources() -> None:

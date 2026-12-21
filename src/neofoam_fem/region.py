@@ -288,7 +288,7 @@ def create_init(
     return StagedInitRunner(spec_builder.finalize(), region=region)
 
 
-solidFEM = Solver("solidFEM")
+solidFEM = Solver("thermoelasticSolid")
 solidFEM.config(ControlDictConfig)
 solidFEM.config(SolidCaseConfig)
 solidFEM.config(PostProcessConfig)  # in-situ tables (system/postProcess.yaml)

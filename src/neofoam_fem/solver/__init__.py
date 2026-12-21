@@ -4,7 +4,7 @@ import importlib
 import os
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Optional, TypeVar
 
 
 def _option(argv: list[str], name: str) -> Optional[str]:
@@ -22,7 +22,10 @@ def _enter_case(argv: list[str]) -> None:
         os.chdir(Path(case))
 
 
-def run_command(argv: list[str], run_region: Callable[[Optional[str]], Any]) -> Any:
+_Result = TypeVar("_Result")
+
+
+def run_command(argv: list[str], run_region: Callable[[Optional[str]], _Result]) -> _Result:
     _enter_case(argv)
     return run_region(_option(argv, "-region"))
 

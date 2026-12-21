@@ -76,6 +76,12 @@ Source OpenFOAM and install the plugin in the NeoFOAM environment before running
 these commands. NeoFOAM also discovers `elasticsolid` and `thermalsolid` through
 `neofoam solver` and recognizes the camel-case names in `participants`.
 
+For same-mesh thermoelasticity, run `neofoam-fem thermoelasticSolid -case DIR`
+or `neofoam solver thermoelasticsolid` from the case directory. Include both
+`thermal` and `mechanical` in the solid configuration. The mechanical solve
+uses the finite-element temperature directly, and tables declared in
+`system/postProcess.yaml` are written during the NeoFOAM time loop.
+
 ## Adjoint models
 
 Enable the optional adjoint with `system/adjoint.yaml` for a standalone solver

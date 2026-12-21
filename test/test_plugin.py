@@ -18,9 +18,11 @@ def test_entry_points_are_installed() -> None:
         ("neofoam.plugins", "fem"),
         ("neofoam.solvers", "elasticSolid"),
         ("neofoam.solvers", "thermalSolid"),
+        ("neofoam.solvers", "thermoelasticSolid"),
         ("neofoam.solvers", "multiRunMechanics"),
         ("neofoam.region_solvers", "elasticSolid"),
         ("neofoam.region_solvers", "thermalSolid"),
+        ("neofoam.region_solvers", "thermoelasticSolid"),
         ("console_scripts", "neofoam-fem"),
     }
 
@@ -59,6 +61,7 @@ def test_neofoam_cli_lists_the_plugin_solvers() -> None:
     )
     assert "elasticsolid" in result.stdout
     assert "thermalsolid" in result.stdout
+    assert "thermoelasticsolid" in result.stdout
     assert "multirunmechanics" in result.stdout
 
 

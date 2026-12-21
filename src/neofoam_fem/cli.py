@@ -4,6 +4,7 @@
     neofoam-fem schema > solid.schema.json           # JSON schema of solid.yaml
     neofoam-fem elasticSolid -case DIR [-region R]
     neofoam-fem thermalSolid -case DIR [-region R]
+    neofoam-fem thermoelasticSolid -case DIR [-region R]
     neofoam-fem multirun -case DIR
     neofoam-fem step-to-msh plate.step plate.msh --size 2 --scale 1e-3 \\
         --patch top:-inf,inf,-inf,inf,7.9,inf               # surfaces by centre bounding box
@@ -86,6 +87,7 @@ def main(argv: list[str] | None = None) -> None:
     commands.add_parser("schema", help="print the JSON schema of the solid case")
     commands.add_parser("elasticSolid", help="run elastic mechanics", add_help=False)
     commands.add_parser("thermalSolid", help="run heat conduction", add_help=False)
+    commands.add_parser("thermoelasticSolid", help="run same-mesh thermoelasticity", add_help=False)
     commands.add_parser("multirun", help="run a NeoFOAM multiRun case", add_help=False)
     step = commands.add_parser("step-to-msh", help="mesh a STEP solid with gmsh")
     step.add_argument("step")
@@ -105,6 +107,11 @@ def main(argv: list[str] | None = None) -> None:
         from neofoam_fem.solver.thermalSolid import main as run_thermal  # noqa: PLC0415
 
         run_thermal(["neofoam-fem", *argv[1:]])
+        return
+    if argv and argv[0] == "thermoelasticSolid":
+        from neofoam_fem.solver.thermoelasticSolid import main as run_combined  # noqa: PLC0415
+
+        run_combined(["neofoam-fem", *argv[1:]])
         return
     if argv and argv[0] == "multirun":
         from neofoam_fem.solver import run_multi_region  # noqa: PLC0415
