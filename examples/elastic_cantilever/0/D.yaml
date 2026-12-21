@@ -1,0 +1,4 @@
+internalField: [0.0, 0.0]
+boundaryField:
+  xmin: {type: fixed}
+  xmax: {type: traction, value: [0.0, -10000.0]}

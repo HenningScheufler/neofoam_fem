@@ -238,10 +238,7 @@ def test_neofoam_lists_the_adjoint_as_an_optional_model() -> None:
     assert [config.__name__ for config in entry.dicts] == ["AdjointConfig"]
 
 
-@pytest.mark.parametrize("command", ["solidfem", "fenicsxsolid"], ids=["name", "former_name"])
-def test_a_case_written_from_configs_runs_from_the_command_line(
-    command: str, tmp_path: Path
-) -> None:
+def test_a_case_written_from_configs_runs_from_the_command_line(tmp_path: Path) -> None:
     """The way of a GEMSEO run or an agent: NeoFOAM writes the files, the command solves them."""
     tools = pytest.importorskip("neofoam.mcp.tools", exc_type=ImportError)
     configs = {
@@ -249,8 +246,12 @@ def test_a_case_written_from_configs_runs_from_the_command_line(
         "solid_case_config": SOLID,
         "adjoint_config": ADJOINT,
     }
-    tools.save_case(solidFEM, configs, str(tmp_path))
+    from neofoam_fem.solver.elasticSolid import elasticSolid  # noqa: PLC0415
 
-    subprocess.run(["neofoam", "solver", command], cwd=tmp_path, env=dict(os.environ), check=True)
+    tools.save_case(elasticSolid, configs, str(tmp_path))
+
+    subprocess.run(
+        ["neofoam", "solver", "elasticsolid"], cwd=tmp_path, env=dict(os.environ), check=True
+    )
 
     assert _gradient(tmp_path)[0] > 0.0

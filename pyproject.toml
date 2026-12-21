@@ -17,16 +17,16 @@ fem = "neofoam_fem.plugin"
 
 # Exposed as `neofoam solver <name>` (feat/plugin-entry-points): run(argv) callables.
 [project.entry-points."neofoam.solvers"]
-solidFEM = "neofoam_fem.solver:run"
-fenicsxSolid = "neofoam_fem.solver:run"  # the former name
+elasticSolid = "neofoam_fem.solver.elasticSolid:main"
+thermalSolid = "neofoam_fem.solver.thermalSolid:main"
 multiRunMechanics = "neofoam_fem.solver:run_multi_region"
 
 # Region solvers (neofoam SolverSpec objects) for `regionSolvers` in system/controlDict.yaml
 # of a NeoFOAM multiRun case. NeoFOAM's registry only scans neofoam.solver.<name>; this
 # group is resolved by neofoam_fem.plugin (see README).
 [project.entry-points."neofoam.region_solvers"]
-solidFEM = "neofoam_fem.region:solidFEM"
-fenicsxSolid = "neofoam_fem.region:solidFEM"  # the former name
+elasticSolid = "neofoam_fem.solver.elasticSolid:elasticSolid"
+thermalSolid = "neofoam_fem.solver.thermalSolid:thermalSolid"
 
 [build-system]
 requires = ["setuptools>=64"]

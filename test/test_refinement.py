@@ -103,7 +103,7 @@ def _run(
     for name, content in files.items():
         (case / name).parent.mkdir(exist_ok=True)
         (case / name).write_text(yaml.safe_dump(content))
-    command = ["neofoam", "solver", "fenicsxsolid"]
+    command = ["neofoam", "solver", "elasticsolid"]
     if processes > 1:
         assert MPIRUN is not None
         command = [MPIRUN, "--oversubscribe", "--bind-to", "none", "-n", str(processes), *command]

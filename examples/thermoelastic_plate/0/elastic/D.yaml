@@ -1,0 +1,3 @@
+internalField: [0.0, 0.0]
+boundaryField:
+  xmin: {type: fixed}

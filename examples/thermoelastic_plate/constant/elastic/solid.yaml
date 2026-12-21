@@ -1,0 +1,13 @@
+mesh:
+  type: rectangle
+  lengths: [0.2, 0.02]
+  cells: [20, 4]
+material:
+  E: 6.89e10
+  nu: 0.33
+  alpha: 2.36e-5
+  k: 167.0
+  rho: 2700.0
+  cp: 896.0
+mechanical:
+  plane: stress

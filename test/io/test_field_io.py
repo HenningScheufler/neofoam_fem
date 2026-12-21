@@ -71,7 +71,7 @@ def test_unsupported_io():
 
 
 @pytest.mark.neofoam
-@pytest.mark.parametrize("command", [["solve"], ["region", "-case"]])
+@pytest.mark.parametrize("command", [["solve"], ["thermalSolid", "-case"]])
 @pytest.mark.parametrize("backend", ["vtkhdf", "vtx"])
 def test_directory_entry_points(tmp_path, command, backend):
     import h5py  # noqa: PLC0415

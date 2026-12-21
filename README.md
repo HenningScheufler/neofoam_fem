@@ -33,12 +33,12 @@ or break import cycles.
 | `mesh` | `SolidMesh` (dolfinx mesh + named patches), generated meshes, gmsh `.msh` (physical groups = patches), `step_to_msh` (STEP from FreeCAD via gmsh/OCC) |
 | `solid` | `SolidRegion`: `ThermalProblem` (Lagrange P_k, backward Euler or steady), `MechanicalProblem` (vector P_k; 3D, plane strain/stress; quasi-static or generalized-alpha dynamics; LU or CG+GAMG with rigid body near-null space), `von_mises()`, coupling views `ThermalInterface`/`MechanicalInterface`, `ResultWriter` (VTX) |
 | `mapping` | `NearestNeighbour` (the stack's mapping), `Projection` (lumped L2 projection of face data onto P1 patch nodes, conservative), `conservative_forces`, `SurfaceMesh` |
-| `density` | a material density per cell for topology optimisation, `mechanical.density` in `solid.yaml` (`file`, `penalty`, `min_stiffness`, `filter_radius`): SIMP stiffness and density filter; also on several processes (`mpirun -n 4 neofoam solver solidfem`, with `linear_solver: iterative` for large meshes) |
+| `density` | a material density per cell for topology optimisation, `mechanical.density` in `solid.yaml` (`file`, `penalty`, `min_stiffness`, `filter_radius`): SIMP stiffness and density filter; also on several processes (`mpirun -n 4 neofoam solver elasticsolid`, with `linear_solver: iterative` for large meshes) |
 | `sensitivity` | how an objective (peak stress on a patch, compliance, volume fraction) changes with every mesh node and every cell's density, by automatic differentiation and one adjoint solve |
-| `adjoint` | the optional model that runs it in `solidFEM`: switched on by the list `gradients:` of `system/<region>/adjoint.yaml`, each entry written to `results/<region>/gradients/<name>.npz` (`value`, `nodes`, `density`); the table source `solidObjective` gives its value |
+| `adjoint` | the optional model that runs it in `elasticSolid`: switched on by the list `gradients:` of `system/<region>/adjoint.yaml`, each entry written to `results/<region>/gradients/<name>.npz` (`value`, `nodes`, `density`); the table source `solidObjective` gives its value |
 | `refinement` | the optional model switched on by `system/<region>/refinement.yaml`: solve, remesh the CAD file finer where the stress on a patch peaks, keep the patches, solve again until the peak settles; `refinement/report.json` |
-| `models` | the family of `solidFEM`'s optional models; NeoFOAM detects, builds and injects them from the case files |
-| `region` | `solidFEM`, the NeoFOAM region solver (multiRun), its `@coupled` ports |
+| `models` | the optional model families; NeoFOAM detects, builds and injects them from the case files |
+| `region` | the shared NeoFOAM region lifecycle and patch ports |
 | `plugin`, `solver`, `cli` | entry points, `neofoam-fem` CLI |
 | `discipline` | `@solid_case`: a solid case as a GEMSEO discipline (each sample in a fresh process, cached run dirs, peak memory logged) |
 
@@ -52,27 +52,27 @@ them in loops (`couplings`: serial/parallel, mapping, constant/Aitken/IQN-ILS pe
 convergence) that wrap the named operations of each region (`wraps`). A port is a `@coupled`
 object bound to a patch: it declares the data model it sends and the one it receives.
 
-`solidFEM` runs `start_step` (once per time step) → `solve_solid` (wrapped by the coupling
-loop) → `write_output`, with general gmsh/STEP meshes in 2D and 3D, thermoelasticity with
-stresses, both thermal and mechanical coupled patches in one solid, one case file
-(`constant/<r>/solid.yaml`, a validated `SolidCase`), results in `results/<r>/solid.vtkhdf`
-(NeoN's `neon.vtkhdf`). Each coupled patch of `solid.yaml` is a port, its P_k dofs (padded
-to 3D) its points:
+Both solvers run `start_step`, `solve_solid` and `write_output`. A coupling loop
+can wrap `solve_solid`. Result files are written to `results/<region>/solid.vtkhdf`.
 
-| `solid.yaml` patch | sends | receives | partner |
+| Solver | Patch | Sends | Receives |
 |---|---|---|---|
-| `coupledConduction` (Robin) | `NearWallTemperature{T = T + q_out/h, kDelta = k/delta}` | `NearWallTemperature` | a `coupledMixed` patch of `T` |
-| `coupledForce` | `WallDisplacement{D}` | `WallTraction{traction}` | a `coupledDisplacement` patch |
+| `thermalSolid` | `coupledConduction` | Near-wall temperature and conductance | Near-wall temperature and conductance |
+| `elasticSolid` | `coupledForce` | Wall displacement | Wall traction |
 
-**Discovery.** This package declares `solidFEM` in NeoFOAM's `neofoam.region_solvers`
-entry point group (`solidFEM = neofoam_fem.region:solidFEM`), and under its former
-name `fenicsxSolid`; NeoFOAM's solver registry resolves it from there. Run a coupled case with
+The [thermoelastic example](examples/thermoelastic_plate/) uses a separate
+cell-temperature exchange. It solves the thermal region first, maps cell
+temperatures to the elastic mesh, and solves thermal expansion there.
 
 ```bash
-cd <case> && pixi run --manifest-path <this repo>/pixi.toml python -m neofoam_fem.solver
-# or neofoam-fem multirun -case <case>
-# or neofoam solver multirunmechanics (the neofoam.solvers entry points, lower-cased)
+pixi run neofoam-fem elasticSolid -case examples/elastic_cantilever
+pixi run neofoam-fem thermalSolid -case examples/thermal_plate
+pixi run neofoam-fem multirun -case examples/thermoelastic_plate
 ```
+
+Source OpenFOAM and install the plugin in the NeoFOAM environment before running
+these commands. NeoFOAM also discovers `elasticsolid` and `thermalsolid` through
+`neofoam solver` and recognizes the camel-case names in `participants`.
 
 ## Environment and versions
 
@@ -112,12 +112,12 @@ oversubscribed the cores in coupled runs: 2 min 21 s vs 44 s).
 | iterative (CG+GAMG) vs LU | | < 1e-7 relative |
 | interface: projection of fluid faces onto a tet patch | `sum A_f h_f` | < 0.2 % (NN onto the coarse nodes: much larger) |
 | coupled Robin = convection BC; coupledForce initial pressure = pressure BC | | 1e-9 |
-| **multiRun**: NeoFOAM `heatConductionNeoN` (`coupledMixed`) ⇄ `solidFEM`, composite slab, non-matching meshes, IQN-ILS | piecewise linear, interface 325 K | < 1e-6 K; flux into the solid exact to 1e-6 |
-| **multiRun FSI port**: a test "fluid" sending `WallTraction` ⇄ `solidFEM` (2D plane stress P2 cantilever under the received traction) | `wL^4/8EI` | 0.8 %, and the fluid gets the displacement back |
+| **multiRun**: NeoFOAM `heatConductionNeoN` (`coupledMixed`) ⇄ `thermalSolid`, composite slab, non-matching meshes, IQN-ILS | piecewise linear, interface 325 K | < 1e-6 K; flux into the solid exact to 1e-6 |
+| **multiRun FSI port**: a test "fluid" sending `WallTraction` ⇄ `elasticSolid` (2D plane stress P2 cantilever under the received traction) | `wL^4/8EI` | 0.8 %, and the fluid gets the displacement back |
 | 5 in-process 3D P2 solves | RSS growth | 19 MB (< 200 MB) |
 
 Examples: [flow_over_heated_plate](examples/flow_over_heated_plate) (NeoFOAM's CHT tutorial
-with the plate as `solidFEM`: mean plate-top temperature 303.880 K, the tutorial's
+with the plate as `thermalSolid`: mean plate-top temperature 303.880 K, the tutorial's
 `heatConductionNeoN` plate 303.869 K) and [cold_plate_solid](examples/cold_plate_solid) (battery cold plate: standalone,
 2D coupled CHT with NeoFOAM, one-way CFD → 3D FEM, GEMSEO DOE).
 
@@ -130,7 +130,7 @@ with the plate as `solidFEM`: mean plate-top temperature 303.880 K, the tutorial
   coupling inside the solid is one-way (T → thermal strain).
 * **FSI with a real NeoFOAM fluid is not run**: the hooks are verified with a test fluid
   region; `perpendicularFlap` (pybFoam `incompressibleFluid` with mesh motion) with
-  `solidFEM` (`dynamic: true`) was not attempted. Small strain only, no geometric
+  `elasticSolid` (`dynamic: true`) was not attempted. Small strain only, no geometric
   nonlinearity; the dynamic (generalized-alpha) mode is implemented but not verified.
 * **Contact** is quasi-static with small sliding. `method: penalty` is built in, serial and
   frictionless; with `degree: 2` its interface is too soft, whatever the penalty (11 % more
@@ -201,8 +201,7 @@ listed component in order. Traction reads `traction` (vector) and pressure
 reads `pressure` (scalar). TractionFree needs no value. Mechanical symmetry
 constrains the specified Cartesian components to zero.
 
-Both `neofoam-fem solve DIR` and `neofoam-fem region -case DIR` accept this
-configuration. NeoN writes VTKHDF visualization results. For DOLFINx VTX
+The standalone `solve` command and both NeoFOAM solvers accept this split configuration. NeoN writes VTKHDF visualization results. For DOLFINx VTX
 set `results: {type: vtx, file: results/vtx}` where file names a directory.
 Omit writers within fieldIO to disable result output. Standalone `--out`
 overrides the configuration with VTX. Without fieldIO, legacy inline values

@@ -113,7 +113,7 @@ def test_the_volume_integral_of_the_temperature_is_exact_for_degree_2() -> None:
 
 
 def test_contact_force_and_a_body_selection(tmp_path: Path) -> None:
-    from test_contact import P, _blocks, _contact_case  # noqa: PLC0415
+    from solver.elasticSolid.test_contact import P, _blocks, _contact_case  # noqa: PLC0415
 
     region = _contact_case(_blocks(tmp_path / "blocks.msh", glued=False), traction=-P)
     region.mechanical.solve()  # type: ignore[union-attr]

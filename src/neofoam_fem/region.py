@@ -37,10 +37,10 @@ Results go to ``results/<r>/solid.vtkhdf`` (T, D, von Mises), through NeoN's ``n
 An optional model (:mod:`neofoam_fem.models`) is switched on by its file and adds its operations
 to the time loop.
 
-NeoFOAM's solver registry resolves ``solidFEM`` through this package's
-``neofoam.region_solvers`` entry point; ``fenicsxSolid``, the former name, still works.
+The elastic and thermal solvers share this region lifecycle.
 """
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Optional
 
@@ -48,7 +48,7 @@ import numpy as np
 from neofoam.algorithms.solution_loop.config import TimeControlConfig
 from neofoam.algorithms.solution_loop.solution_loop import SolutionLoopPredicate, solutionLoop
 from neofoam.framework.context import Context
-from neofoam.framework.coupling import Participant, Patch, coupled, coupling
+from neofoam.framework.coupling import Cells, Participant, Patch, coupled, coupling
 from neofoam.framework.initialization import (
     InitializerBuilder,
     InitStep,
@@ -60,7 +60,7 @@ from neofoam.framework.initialization import (
 from neofoam.framework.initialization import model as init_model
 from neofoam.framework.model import ModelRuntime
 from neofoam.framework.operations import IterativeOp, Operation, Operations, StepBuilder
-from neofoam.framework.solver import Solver
+from neofoam.framework.solver import Solver, SolverSpec
 from neofoam.framework.solver.runtime import core_model
 from neofoam.framework.types import OperationMetadata, Schedule
 from neofoam.io import YAML, BaseConfig, IOStrategy
@@ -78,13 +78,13 @@ from neofoam_fem.models import solidFEMModel
 from neofoam_fem.refinement import RefinementConfig, refine_and_rerun  # registers the model
 from neofoam_fem.refinement import detect as refines
 from neofoam_fem.solid_model import SolidModel
+from neofoam_fem.solver.thermoelastic import temperature_cell_centres
 from neofoam_fem.time_steps import TimePhase, next_step
 
 __all__ = [
     "ControlDictConfig",
     "SolidCaseConfig",
     "coupled_ports",
-    "fenicsxSolid",
     "solidFEM",
     "load_case",
     "run",
@@ -194,8 +194,9 @@ def coupled_ports(region: Any) -> dict[str, Any]:
 class SolidGeometry:
     """The region's mesh geometry for the coupling: a port's faces and points are its dofs."""
 
-    def __init__(self, ports: dict[str, Any]) -> None:
+    def __init__(self, ports: dict[str, Any], temperature_region: Any = None) -> None:
         self._ports = ports
+        self._temperature_region = temperature_region
 
     def face_centres(self, patch: str) -> Any:
         return _pad3(self._ports[patch].interface.coordinates())
@@ -207,15 +208,24 @@ class SolidGeometry:
         return _pad3(self._ports[patch].interface.coordinates())
 
     def cell_centres(self) -> Any:
+        if self._temperature_region is not None:
+            return temperature_cell_centres(self._temperature_region)
         return None
 
     def cell_volumes(self) -> Any:
         return None
 
 
-def create_init(case_dir: Optional[Path] = None, region: Optional[str] = None) -> StagedInitRunner:
-    """The staged initialization of one solidFEM region (like heatConductionNeoN's)."""
-    spec_builder = StagedInitSpec.build("solidFEM")
+def create_init(
+    case_dir: Optional[Path] = None,
+    region: Optional[str] = None,
+    *,
+    spec: SolverSpec | None = None,
+    load_solid: Callable[[Path, str | None], SolidCase] = load_case,
+) -> StagedInitRunner:
+    """Load case settings and build the solid model and its active fields."""
+    spec = spec or solidFEM
+    spec_builder = StagedInitSpec.build(spec.name)
     resolved_case_dir = case_dir or Path(".")
 
     @spec_builder.load
@@ -231,8 +241,8 @@ def create_init(case_dir: Optional[Path] = None, region: Optional[str] = None) -
         post = postProcess.instantiate(resolved_case_dir, "main", mesh_region=region or "region0")
         _postprocess.write_on_first_process(post.config, MPI.COMM_WORLD)
         return LoadResult(
-            core_models=[loop, load_case(resolved_case_dir, region), post],
-            optional_models=solidFEM.detect_optional_models(resolved_case_dir, region or "region0"),
+            core_models=[loop, load_solid(resolved_case_dir, region), post],
+            optional_models=spec.detect_optional_models(resolved_case_dir, region or "region0"),
         )
 
     @spec_builder.build
@@ -285,15 +295,28 @@ solidFEM.on_instantiate = _mpi.start
 @solidFEM.initializer
 def initialize(self: Any) -> Context:
     """Initialize the runtime's region (the whole case when it has none) and its ports."""
-    init = create_init(region=self.region)
+    return initialize_region(self, create_init(region=self.region))
+
+
+def initialize_region(
+    runtime: Any, init: StagedInitRunner, temperature_port: Callable[[Any], Any] | None = None
+) -> Context:
     ctx = init.run()
     _mpi.release_at_exit(ctx)
-    self.core_models = init.core_models
-    self.optional_models = init.optional_models
-    ports = coupled_ports(ctx.models["solid"].region) if self.coupling is not None else {}
-    ctx.models["coupling"] = Participant(self.coupling, SolidGeometry(ports))
+    runtime.core_models = init.core_models
+    runtime.optional_models = init.optional_models
+    region = ctx.models["solid"].region
+    ports = coupled_ports(region) if runtime.coupling is not None else {}
+    temperature = None
+    if temperature_port is not None and runtime.coupling is not None:
+        if "temperature" in runtime.coupling.ports:
+            temperature = temperature_port(region)
+    temperature_region = region if temperature is not None else None
+    ctx.models["coupling"] = Participant(runtime.coupling, SolidGeometry(ports, temperature_region))
     for patch, port in ports.items():
         coupling(ctx).add(Patch(patch), port)
+    if temperature is not None:
+        coupling(ctx).add(Cells("temperature"), temperature)
     return ctx
 
 
@@ -357,25 +380,45 @@ def write_output(self: Any, ctx: Context) -> None:
         ctx.models["solid"].write(ctx.time.value)
 
 
-#: the former name
-fenicsxSolid = solidFEM
+def configure_solver(
+    spec: SolverSpec,
+    config: type[SolidCaseConfig],
+    model_family: Any,
+    create_fields: Callable[[str | None], StagedInitRunner],
+    temperature_port: Callable[[Any], Any],
+) -> None:
+    spec.config(ControlDictConfig)
+    spec.config(config)
+    spec.config(PostProcessConfig)
+    spec.models(model_family)
+    spec.on_instantiate = _mpi.start
+
+    @spec.initializer
+    def initialize(self: Any) -> Context:
+        return initialize_region(self, create_fields(self.region), temperature_port)
+
+    spec.execution_graph_step(execution_graph)
+    spec.operation(schedule=Schedule(first=True))(start_step)
+    spec.operation(depends_on=["start_step"])(solve_solid)
+    spec.operation()(write_output)
 
 
 def run(region: Optional[str] = None) -> Context:
-    """Run a solidFEM case (or one region of it) in the working directory with the
-    framework time loop of ``system/controlDict.yaml``; the final Context. With a
-    ``refinement.yaml`` it runs several times, each on a finer mesh.
+    """Run the combined thermoelastic model in one region."""
+    return run_solver(solidFEM, region, refine=True)
 
-    An error on one of several processes ends them all: the others would wait for it forever."""
+
+def run_solver(spec: SolverSpec, region: str | None, *, refine: bool) -> Context:
+    """Run one region and close its output when the solver finishes."""
     mesh_region = region or "region0"
 
     def solve() -> Context:
-        ctx = solidFEM.instantiate(region=region, mesh_region=mesh_region).run()
+        ctx = spec.instantiate(region=region, mesh_region=mesh_region).run()
         ctx.models["solid"].close_output()
         return ctx
 
     try:
-        if refines(Path("."), mesh_region):
+        if refine and refines(Path("."), mesh_region):
             config = RefinementConfig.load(case_dir=Path("."), mesh_region=mesh_region)
             return refine_and_rerun(config, solve, mesh_region)
         return solve()

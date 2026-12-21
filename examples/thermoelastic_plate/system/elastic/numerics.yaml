@@ -1,0 +1,3 @@
+mechanical:
+  degree: 2
+  linear_solver: direct

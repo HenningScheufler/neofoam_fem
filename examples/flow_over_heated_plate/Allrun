@@ -2,7 +2,7 @@
 cd "${0%/*}" || exit                                # Run from this directory
 #------------------------------------------------------------------------------
 # NeoFOAM's flowOverHeatedPlate tutorial (conjugate heat transfer, preCICE's
-# flow-over-heated-plate) with the plate as a neofoam_fem solidFEM
+# flow-over-heated-plate) with the plate as a neofoam_fem thermalSolid
 # region instead of NeoFOAM's heatConductionNeoN. The fluid is NeoFOAM's
 # incompressibleFluidNeoN (or incompressibleFluid on OpenFOAM via pybFoam:
 # ./Allrun incompressibleFluid). multiRun couples them in one process

@@ -471,10 +471,17 @@ class MechanicalProblem:
         self.u.x.array.reshape(-1, gdim)[:] = initial
         self.coupled_traction = fem.Function(self.V, name="traction_partner")
         thermal = region.thermal
-        if thermal is not None and settings.thermal_strain:
-            self.dT: Any = thermal.T - fem.Constant(msh, settings.T_ref)
+        self.partner_temperature = None
+        if not settings.thermal_strain:
+            self.dT: Any = fem.Constant(msh, 0.0)
+        elif thermal is not None:
+            self.dT = thermal.T - fem.Constant(msh, settings.T_ref)
         else:
-            self.dT = fem.Constant(msh, 0.0)
+            # Keep the coefficient bound to the assembled form while the coupling updates it.
+            space = fem.functionspace(msh, ("DG", 0))
+            self.partner_temperature = fem.Function(space, name="temperature_partner")
+            self.partner_temperature.x.array[:] = settings.T_ref
+            self.dT = self.partner_temperature - fem.Constant(msh, settings.T_ref)
 
         ds, dx = region.ds, region.dx
         n = ufl.FacetNormal(msh)

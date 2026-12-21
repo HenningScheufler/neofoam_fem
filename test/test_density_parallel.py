@@ -1,6 +1,6 @@
 """The density, its gradients and the output on four processes, against the same case on one.
 
-Every run is the command a user starts, ``mpirun -n 4 neofoam solver fenicsxsolid``, on a gmsh
+Every run is the command a user starts, ``mpirun -n 4 neofoam solver elasticsolid``, on a gmsh
 mesh of hexahedra with a load on one row of cells.
 """
 
@@ -114,7 +114,7 @@ def _solve(
     np.save(case / "constant/density.npy", values)
     assert MPIRUN is not None
     command = [MPIRUN, "--oversubscribe", "--bind-to", "none", "-n", str(processes)]
-    command += ["neofoam", "solver", "fenicsxsolid"]
+    command += ["neofoam", "solver", "elasticsolid"]
     return subprocess.run(command, cwd=case, capture_output=True, text=True, timeout=120)
 
 

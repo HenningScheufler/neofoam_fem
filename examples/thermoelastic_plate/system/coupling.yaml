@@ -1,0 +1,15 @@
+exchanges:
+  - name: temperature
+    ports: {thermal: temperature, elastic: temperature}
+    mapping: nearest-neighbor
+couplings:
+  - name: thermoelasticity
+    scheme: serial
+    maxIterations: 1
+    exchanges:
+      - name: temperature
+    convergence:
+      - {type: absolute, data: temperature, limit: 1.0e-8}
+    wraps:
+      thermal: {operations: [solve_solid]}
+      elastic: {operations: [solve_solid]}

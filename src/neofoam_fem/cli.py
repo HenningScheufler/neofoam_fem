@@ -2,14 +2,13 @@
 
     neofoam-fem solve case.yaml --out results/       # SolidCase YAML -> SolidResult JSON
     neofoam-fem schema > solid.schema.json           # JSON schema of solid.yaml
-    neofoam-fem region -case DIR [-region R]          # solidFEM with NeoFOAM's loop
-    neofoam-fem multirun -case DIR                    # NeoFOAM multiRun + solidFEM
+    neofoam-fem elasticSolid -case DIR [-region R]
+    neofoam-fem thermalSolid -case DIR [-region R]
+    neofoam-fem multirun -case DIR
     neofoam-fem step-to-msh plate.step plate.msh --size 2 --scale 1e-3 \\
         --patch top:-inf,inf,-inf,inf,7.9,inf               # surfaces by centre bounding box
 
-``region``/``multirun`` need neofoam (``pixi run install-neofoam``); with NeoFOAM's
-``feat/plugin-entry-points`` they are also ``neofoam solver solidFEM`` /
-``neofoam solver multiRunMechanics``.
+The two region solvers and ``multirun`` require NeoFOAM (``pixi run install-neofoam``).
 """
 
 import argparse
@@ -79,8 +78,9 @@ def main(argv: list[str] | None = None) -> None:
     solve.add_argument("case", help="case directory or standalone SolidCase YAML")
     solve.add_argument("--out", help="directory for the ADIOS2/VTX results (T, u, von Mises)")
     commands.add_parser("schema", help="print the JSON schema of the solid case")
-    commands.add_parser("region", help="run solidFEM with NeoFOAM's time loop", add_help=False)
-    commands.add_parser("multirun", help="run NeoFOAM multiRun with solidFEM", add_help=False)
+    commands.add_parser("elasticSolid", help="run elastic mechanics", add_help=False)
+    commands.add_parser("thermalSolid", help="run heat conduction", add_help=False)
+    commands.add_parser("multirun", help="run a NeoFOAM multiRun case", add_help=False)
     step = commands.add_parser("step-to-msh", help="mesh a STEP solid with gmsh")
     step.add_argument("step")
     step.add_argument("msh")
@@ -90,11 +90,20 @@ def main(argv: list[str] | None = None) -> None:
     step.add_argument(
         "--patch", action="append", default=[], help="name:x0,x1,y0,y1,z0,z1 (scaled units)"
     )
-    if argv and argv[0] in ("region", "multirun"):
-        from neofoam_fem import solver  # noqa: PLC0415
+    if argv and argv[0] == "elasticSolid":
+        from neofoam_fem.solver.elasticSolid import main as run_elastic  # noqa: PLC0415
 
-        run = solver.run if argv[0] == "region" else solver.run_multi_region
-        run(["neofoam-fem", *argv[1:]])
+        run_elastic(["neofoam-fem", *argv[1:]])
+        return
+    if argv and argv[0] == "thermalSolid":
+        from neofoam_fem.solver.thermalSolid import main as run_thermal  # noqa: PLC0415
+
+        run_thermal(["neofoam-fem", *argv[1:]])
+        return
+    if argv and argv[0] == "multirun":
+        from neofoam_fem.solver import run_multi_region  # noqa: PLC0415
+
+        run_multi_region(["neofoam-fem", *argv[1:]])
         return
     args = parser.parse_args(argv)
     if args.command == "solve":

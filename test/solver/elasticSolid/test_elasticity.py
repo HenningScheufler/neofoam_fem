@@ -1,6 +1,9 @@
 """Linear (thermo)elasticity against analytic solutions: a thermally loaded bar (free: no
 stress; axially restrained: sigma = -E alpha dT) and a cantilever (Euler-Bernoulli)."""
 
+from pathlib import Path
+from shutil import copytree
+
 import numpy as np
 import pytest
 
@@ -143,3 +146,20 @@ def test_iterative_solver_matches_the_direct_one() -> None:
 
     direct, iterative = cantilever("direct"), cantilever("iterative")
     assert np.max(np.abs(iterative - direct)) < 1e-7 * np.max(np.abs(direct))
+
+
+@pytest.mark.neofoam
+def test_elastic_solver_spec_runs_the_cantilever_example(tmp_path, monkeypatch):
+    pytest.importorskip("neofoam.framework.coupling", exc_type=ImportError)
+
+    from neofoam_fem.solver.elasticSolid import elasticSolid  # noqa: PLC0415
+
+    example = Path(__file__).resolve().parents[3] / "examples/elastic_cantilever"
+    case = copytree(example, tmp_path / "case")
+    monkeypatch.chdir(case)
+    ctx = elasticSolid.instantiate().run()
+    model = ctx.models["solid"]
+    model.close_output()
+    region = model.region
+    assert region.thermal is None
+    assert region.mechanical.u.x.array.reshape(-1, 2)[:, 1].min() < 0

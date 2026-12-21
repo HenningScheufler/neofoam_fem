@@ -1,0 +1,4 @@
+internalField: 293.15
+boundaryField:
+  xmin: {type: fixedTemperature, T: 293.15}
+  xmax: {type: fixedTemperature, T: 353.15}

@@ -2,6 +2,8 @@
 end, and the decay of a sine mode."""
 
 import math
+from pathlib import Path
+from shutil import copytree
 
 import numpy as np
 import pytest
@@ -112,3 +114,21 @@ def test_transient_sine_mode_decays_exponentially() -> None:
     amplitude = result.T_max - T_b
     exact = A * math.exp(-end / tau)
     assert amplitude == pytest.approx(exact, rel=2e-3)
+
+
+@pytest.mark.neofoam
+def test_thermal_solver_spec_runs_the_plate_example(tmp_path, monkeypatch):
+    pytest.importorskip("neofoam.framework.coupling", exc_type=ImportError)
+
+    from neofoam_fem.solver.thermalSolid import thermalSolid  # noqa: PLC0415
+
+    example = Path(__file__).resolve().parents[3] / "examples/thermal_plate"
+    case = copytree(example, tmp_path / "case")
+    monkeypatch.chdir(case)
+    ctx = thermalSolid.instantiate().run()
+    model = ctx.models["solid"]
+    model.close_output()
+    region = model.region
+    assert region.mechanical is None
+    x = region.thermal.V.tabulate_dof_coordinates()[:, 0]
+    np.testing.assert_allclose(region.thermal.T.x.array, 293.15 + 300 * x, atol=1e-8)

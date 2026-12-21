@@ -17,8 +17,7 @@ from pydantic import BaseModel
 __all__ = ["solidFEMModel"]
 
 
-@PluginSystem.register(discriminator_variable="model", discriminator="model_type")
-class solidFEMModel(BaseModel):  # noqa: N801 (NeoFOAM names a family after its solver)
+class SolidModelFamily(BaseModel):
     """Plugin interface of the solver's optional models."""
 
     @classmethod
@@ -39,3 +38,8 @@ class solidFEMModel(BaseModel):  # noqa: N801 (NeoFOAM names a family after its 
             for spec in cls.all_specs()
             if spec.run_detect(directory, mesh_region)
         ]
+
+
+@PluginSystem.register(discriminator_variable="model", discriminator="model_type")
+class solidFEMModel(SolidModelFamily):
+    """Load optional elasticity models, including adjoint and refinement."""
