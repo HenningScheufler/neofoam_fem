@@ -3,8 +3,11 @@
 #include <nanobind/ndarray.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <memory>
+#include <optional>
+#include <nanobind/stl/optional.h>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -66,8 +69,22 @@ public:
     }
 
     void solve(Vector<const gko::int32> rows, Vector<const gko::int32> cols,
-               Vector<const double> values, Vector<const double> rhs, Vector<double> result) const
+               Vector<const double> values, Vector<const double> rhs, Vector<double> result,
+               std::optional<Vector<double>> profile) const
     {
+        using Clock = std::chrono::steady_clock;
+        if (profile && profile->size() != 5) {
+            throw std::invalid_argument("Expected five profiling slots");
+        }
+        auto start = profile ? Clock::now() : Clock::time_point{};
+        const auto phase = [&](size_t i) {
+            if (profile) {
+                exec_->synchronize();
+                const auto now = Clock::now();
+                (*profile)(i) = std::chrono::duration<double, std::milli>(now - start).count();
+                start = now;
+            }
+        };
         const auto n = rhs.size();
         if (result.size() != n || rows.size() != n + 1 || cols.size() != values.size()) {
             throw std::invalid_argument("Invalid FEM CSR dimensions");
@@ -105,8 +122,23 @@ public:
         if (!std::isfinite(rhs_norm)) {
             throw std::runtime_error("Ginkgo FEM right-hand side has a non-finite norm");
         }
-        if (rhs_norm != 0.0) {
-            factory_->generate(matrix)->apply(b.get(), x.get());
+        phase(0);
+        auto solver = rhs_norm == 0.0 ? nullptr : factory_->generate(matrix);
+        auto convergence = profile && solver
+            ? gko::share(gko::log::Convergence<double>::create())
+            : nullptr;
+        if (convergence) {
+            solver->add_logger(convergence);
+        }
+        phase(1);
+        if (solver) {
+            solver->apply(b.get(), x.get());
+        }
+        phase(2);
+        if (profile) {
+            (*profile)(4) = convergence ? convergence->get_num_iterations() : 0;
+        }
+        if (solver) {
             auto residual = Dense::create(exec_, vector_size);
             residual->copy_from(b.get());
             auto minus_one = gko::initialize<Dense>({-1.0}, exec_);
@@ -119,6 +151,7 @@ public:
             }
         }
         if (host != exec_) host->copy_from(exec_.get(), n, x->get_const_values(), result.data());
+        phase(3);
     }
 };
 
@@ -126,5 +159,6 @@ NB_MODULE(_neofoam_fem_ginkgo, m)
 {
     nb::class_<Solver>(m, "Solver")
         .def(nb::init<const char*, int, double, int, const char*, const char*, int, int>())
-        .def("solve", &Solver::solve);
+        .def("solve", &Solver::solve, nb::arg("rows"), nb::arg("cols"), nb::arg("values"),
+             nb::arg("rhs"), nb::arg("result"), nb::arg("profile") = nb::none());
 }
