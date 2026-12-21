@@ -5,9 +5,9 @@ Thermal: each battery cell puts ``P_cell`` into its footprint (``heatFlux``); th
 are a Robin condition ``q = h(x) (T_b(x) - T)`` (``coupledConduction``, set per vertex), with
 ``h(x)`` from a correlation or mapped from the NeoFOAM CFD (``run_coupled.py``) and the coolant
 bulk temperature ``T_b(x)`` from the energy balance of the coolant along the channels; every
-other face is adiabatic. Mechanical: held down at the four bolt pads (sliding in-plane) and located by two pins (one
-fixed, one sliding along x), so the plate expands freely, the coolant pressure on the
-channel walls, thermal strain from 20 degC.
+other face is adiabatic. Mechanical: held down at the four bolt pads (sliding in-plane) and
+located by two pins (one fixed, one sliding along x), so the plate expands freely,
+the coolant pressure on the channel walls, thermal strain from 20 degC.
 """
 
 from collections.abc import Callable

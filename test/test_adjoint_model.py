@@ -72,9 +72,9 @@ def test_without_its_file_there_is_no_adjoint(
 def test_its_file_alone_switches_the_adjoint_on(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from neofoam_fem.io import StressNorm
-    from neofoam_fem.sensitivity import objective_gradient
-    from neofoam_fem.solid import SolidRegion
+    from neofoam_fem.io import StressNorm  # noqa: PLC0415
+    from neofoam_fem.sensitivity import objective_gradient  # noqa: PLC0415
+    from neofoam_fem.solid import SolidRegion  # noqa: PLC0415
 
     monkeypatch.chdir(_case(tmp_path, ADJOINT))
 
@@ -171,10 +171,10 @@ def test_another_model_gets_the_adjoint_injected(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """By the name of its parameter, as NeoFOAM injects every model."""
-    from neofoam.framework.annotations import Model
-    from neofoam.framework.dependency_resolver import DependencyResolver
+    from neofoam.framework.annotations import Model  # noqa: PLC0415
+    from neofoam.framework.dependency_resolver import DependencyResolver  # noqa: PLC0415
 
-    from neofoam_fem.adjoint import Gradients
+    from neofoam_fem.adjoint import Gradients  # noqa: PLC0415
 
     def consumer(gradients: Model[Gradients]) -> None: ...
 
@@ -230,7 +230,7 @@ def test_an_unsupported_case_is_refused_before_the_solve(
 
 
 def test_neofoam_lists_the_adjoint_as_an_optional_model() -> None:
-    from neofoam.framework.solver.configurations import model_catalog
+    from neofoam.framework.solver.configurations import model_catalog  # noqa: PLC0415
 
     (entry,) = [entry for entry in model_catalog(solidFEM) if entry.name == "adjoint"]
 

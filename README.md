@@ -10,9 +10,19 @@ models with units and limits, a GEMSEO discipline wrapper.
 ```bash
 pixi install
 pixi run install-neofoam   # clones NeoFOAM simplify-mp/9-precice-fsi into ext/NeoFOAM-simplify-mp, builds it into build/neofoam-simplify-mp
-pixi run test              # 146 tests
+pixi run test              # full suite with NeoFOAM and OpenFOAM
 pixi run cold-plate        # examples/cold_plate_solid, every step under a 6 GB memory cap
 ```
+
+## Development
+
+Python tests live in `test/`. Run `pixi run test-fem` for the standalone suite
+or `pixi run test` with the NeoFOAM and OpenFOAM integration tests enabled.
+
+Install `pre-commit` and run `pre-commit install` to apply the NeoFOAM-style
+Ruff and file checks before commits. Run `pre-commit run --all-files` for the
+same check as CI. Keep imports local when they load optional backends, start MPI,
+or break import cycles.
 
 ## Package
 

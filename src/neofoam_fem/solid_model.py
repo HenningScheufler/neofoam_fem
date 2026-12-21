@@ -19,8 +19,8 @@ class SolidModel:
     """``models.solid``: the :class:`~neofoam_fem.solid.SolidRegion` and its output."""
 
     def __init__(self, case: SolidCase, case_dir: Path, region: Optional[str]) -> None:
-        from neofoam_fem.case_config import read_yaml
-        from neofoam_fem.solid import SolidRegion  # dolfinx only here
+        from neofoam_fem.case_config import read_yaml  # noqa: PLC0415
+        from neofoam_fem.solid import SolidRegion  # dolfinx only here  # noqa: PLC0415
 
         self.region = SolidRegion(case, case_dir=case_dir)
         #: the folder of the region's results
@@ -59,8 +59,8 @@ class _VtkHdfOutput:
     _PERMUTATION = {4: [0, 1, 3, 2], 8: [0, 1, 3, 2, 4, 5, 7, 6]}
 
     def __init__(self, region: Any, path: Path) -> None:
-        from dolfinx import fem
-        from neon.vtkhdf import UnstructuredMesh, VtkHdfWriter
+        from dolfinx import fem  # noqa: PLC0415
+        from neon.vtkhdf import UnstructuredMesh, VtkHdfWriter  # noqa: PLC0415
 
         msh = region.mesh.mesh
         self.region = region
@@ -116,7 +116,7 @@ class _VtkHdfOutput:
 
 
 def output_config(control, root, default=None):
-    from neofoam_fem.field_io import FieldIO, Results
+    from neofoam_fem.field_io import FieldIO, Results  # noqa: PLC0415
 
     if "fieldIO" not in control:
         return Results(type="vtkhdf", file=default) if default else None
@@ -127,7 +127,7 @@ def output_config(control, root, default=None):
 
 
 def make_writer(region, output):
-    from neofoam_fem.solid import ResultWriter
+    from neofoam_fem.solid import ResultWriter  # noqa: PLC0415
 
     if output.type == "vtx":
         return ResultWriter(region, output.file)

@@ -73,7 +73,7 @@ install-plugin = 'pip install -e . --no-build-isolation --no-deps'
 # neofoam skip without a neofoam build. test-fem runs only the dolfinx tests.
 test = { cmd = '''bash -c 'source "$FOAM_BASHRC" 2>/dev/null || true; $CAPPED pytest -v' ''', depends-on = ["install-plugin"] }
 test-neofoam = { cmd = '''bash -c 'source "$FOAM_BASHRC" 2>/dev/null || true; $CAPPED pytest -v -m neofoam' ''', depends-on = ["install-plugin"] }
-test-fem = { cmd = "$CAPPED pytest -v -m 'not neofoam'", depends-on = ["install-plugin"] }
+test-fem = { cmd = "$CAPPED pytest -v -m 'not neofoam and not openfoam'", depends-on = ["install-plugin"] }
 # A local clone of NeoFOAM's simplify-mp/9-precice-fsi in ext/NeoFOAM-simplify-mp; the NeoFOAM
 # repository and its worktrees are only read.
 clone-neofoam = '''test -d "$NEOFOAM_SRC" || git clone --no-hardlinks --branch simplify-mp/9-precice-fsi \

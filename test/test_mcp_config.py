@@ -10,16 +10,16 @@ pytestmark = pytest.mark.neofoam
 
 def _solver():  # type: ignore[no-untyped-def]
     pytest.importorskip("neofoam.mcp.tools", exc_type=ImportError)
-    from neofoam_fem import plugin
+    from neofoam_fem import plugin  # noqa: PLC0415
 
     plugin.install()
-    from neofoam.mcp.registry import resolve_solver
+    from neofoam.mcp.registry import resolve_solver  # noqa: PLC0415
 
     return resolve_solver("solidFEM")
 
 
 def test_mcp_lists_the_solid_case_with_its_schema() -> None:
-    from neofoam.mcp import tools
+    from neofoam.mcp import tools  # noqa: PLC0415
 
     solver = _solver()
     configs = {c.name: c for c in tools.list_configs(solver)}
@@ -31,9 +31,9 @@ def test_mcp_lists_the_solid_case_with_its_schema() -> None:
 
 
 def test_mcp_writes_a_case_the_solver_reads(tmp_path: Path) -> None:
-    from neofoam.mcp import tools
+    from neofoam.mcp import tools  # noqa: PLC0415
 
-    from neofoam_fem.region import load_case
+    from neofoam_fem.region import load_case  # noqa: PLC0415
 
     solver = _solver()
     solid = {
@@ -61,9 +61,9 @@ def test_mcp_writes_a_case_the_solver_reads(tmp_path: Path) -> None:
 
 
 def test_mcp_writes_a_gmsh_case(tmp_path: Path) -> None:
-    from neofoam.mcp import tools
+    from neofoam.mcp import tools  # noqa: PLC0415
 
-    from neofoam_fem.region import load_case
+    from neofoam_fem.region import load_case  # noqa: PLC0415
 
     solver = _solver()
     solid = {

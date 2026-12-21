@@ -122,15 +122,15 @@ def _region(ctx: Any) -> Any:
 
 
 def _dg0(region: Any) -> Any:
-    from dolfinx import fem
+    from dolfinx import fem  # noqa: PLC0415
 
     return fem.functionspace(region.mesh.mesh, ("DG", 0))
 
 
 def _cell_means(region: Any, f: Any) -> np.ndarray:
     """The exact mean of the function ``f`` over every cell of this process."""
-    import ufl
-    from dolfinx import fem
+    import ufl  # noqa: PLC0415
+    from dolfinx import fem  # noqa: PLC0415
 
     w = ufl.TestFunction(_dg0(region))
     msh = region.mesh.mesh
@@ -148,7 +148,7 @@ def _of_all(region: Any, values: np.ndarray) -> np.ndarray:
 
 def _cell_values(region: Any, name: str) -> np.ndarray:
     """``T`` or ``D`` (n x 3), as cell means, or the von Mises stress of this process's cells."""
-    from dolfinx import fem
+    from dolfinx import fem  # noqa: PLC0415
 
     msh = region.mesh.mesh
     n = msh.topology.index_map(msh.topology.dim).size_local
@@ -168,8 +168,8 @@ def _cell_values(region: Any, name: str) -> np.ndarray:
 
 
 def _cells(region: Any) -> SolidCells:
-    import ufl
-    from dolfinx import fem
+    import ufl  # noqa: PLC0415
+    from dolfinx import fem  # noqa: PLC0415
 
     W = _dg0(region)
     n = region.mesh.mesh.topology.index_map(region.mesh.mesh.topology.dim).size_local
@@ -224,7 +224,7 @@ def _own_facets(region: Any, patch: str) -> tuple[np.ndarray, np.ndarray]:
 
 def _patch_facets(region: Any, patch: str) -> tuple[np.ndarray, np.ndarray, SolidFacets]:
     """The patch's facets on this process's cells, these cells and the facets' geometry."""
-    from dolfinx import mesh as dmesh
+    from dolfinx import mesh as dmesh  # noqa: PLC0415
 
     msh = region.mesh.mesh
     tdim = msh.topology.dim
@@ -265,7 +265,7 @@ class SolidPatch(Source):
     patch: str
 
     def resolve(self, ctx: Context) -> PatchDataSet:
-        from dolfinx import fem
+        from dolfinx import fem  # noqa: PLC0415
 
         region = _region(ctx)
         _, cells, geometry = _patch_facets(region, self.patch)
@@ -290,10 +290,10 @@ class SolidPatch(Source):
 def _surface_points(region: Any, patch: str) -> tuple[Any, np.ndarray, SolidFacets]:
     """The integration points on a patch: in the reference facet, the (cell, local facet) pairs
     that have them and their places, areas and normals, facet by facet."""
-    import basix
-    import ufl
-    from dolfinx import fem
-    from ufl.geometry import FacetJacobianDeterminant
+    import basix  # noqa: PLC0415
+    import ufl  # noqa: PLC0415
+    from dolfinx import fem  # noqa: PLC0415
+    from ufl.geometry import FacetJacobianDeterminant  # noqa: PLC0415
 
     msh = region.mesh.mesh
     tdim = msh.topology.dim
@@ -338,7 +338,7 @@ class SolidSurface(Source):
     patch: str
 
     def resolve(self, ctx: Context) -> PatchDataSet:
-        from dolfinx import fem
+        from dolfinx import fem  # noqa: PLC0415
 
         region = _region(ctx)
         if (region.thermal if self.field == "T" else region.mechanical) is None:
@@ -374,8 +374,8 @@ class SolidReaction(Source):
     patch: str
 
     def resolve(self, ctx: Context) -> AggregatedDataSet:
-        import ufl
-        from dolfinx import fem
+        import ufl  # noqa: PLC0415
+        from dolfinx import fem  # noqa: PLC0415
 
         region = _region(ctx)
         mech = region.mechanical

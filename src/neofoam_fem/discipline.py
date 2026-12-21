@@ -173,7 +173,7 @@ class SolidCaseFunction:
         return dict(json.loads(finished.read_text()))
 
     def _solve(self, values: Mapping[str, float]) -> dict[str, float]:
-        from neofoam_fem.solid import SolidRegion
+        from neofoam_fem.solid import SolidRegion  # noqa: PLC0415
 
         where = f"case {self.name!r} at {dict(values)}"
         try:
@@ -229,8 +229,8 @@ def solid_case(
 
 
 def _make_discipline(case: SolidCaseFunction) -> "Discipline":
-    from gemseo.core.discipline import Discipline
-    from numpy import array
+    from gemseo.core.discipline import Discipline  # noqa: PLC0415
+    from numpy import array  # noqa: PLC0415
 
     class _SolidDiscipline(Discipline):
         """GEMSEO view of a SolidCaseFunction: scalar inputs and outputs as 1-element arrays."""

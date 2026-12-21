@@ -113,7 +113,7 @@ def design_space(
     ``fix``: fields held at their default; ``only``: the fields to include (in the model's
     order); ``bounds``: narrower bounds than the model's limits for some fields.
     """
-    from gemseo import create_design_space
+    from gemseo import create_design_space  # noqa: PLC0415
 
     bounds = dict(bounds or {})
     names = [n for n in model.model_fields if n not in fix and (only is None or n in only)]

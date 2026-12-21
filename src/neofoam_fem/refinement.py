@@ -92,9 +92,9 @@ class PeakStress:
     """The highest von Mises stress over time at the integration points of *patch*."""
 
     def __init__(self, region: Any, patch: str) -> None:
-        from dolfinx import fem
+        from dolfinx import fem  # noqa: PLC0415
 
-        from neofoam_fem.postprocess import _surface_points
+        from neofoam_fem.postprocess import _surface_points  # noqa: PLC0415
 
         if region.mechanical is None:
             raise ValueError("refinement needs the mechanical problem")
@@ -107,7 +107,7 @@ class PeakStress:
         self._times = np.zeros(len(self._points))
 
     def update(self, time: float) -> None:
-        from neofoam_fem.postprocess import _von_mises
+        from neofoam_fem.postprocess import _von_mises  # noqa: PLC0415
 
         stress = self._stress.eval(self._region.mesh.mesh, self._entities).reshape(-1, 3, 3)
         now = _von_mises(np.linalg.eigvalsh(stress))
@@ -117,7 +117,7 @@ class PeakStress:
 
     def gather(self) -> Peak:
         """The same on every process."""
-        from neofoam_fem.postprocess import _of_all
+        from neofoam_fem.postprocess import _of_all  # noqa: PLC0415
 
         region = self._region
         per_facet = len(self._points) // max(len(self._entities), 1)
@@ -141,8 +141,8 @@ class PeakStress:
 
     def _nearest_support(self, point: np.ndarray) -> tuple[Optional[str], Optional[float]]:
         """By the integration points of the patches that hold the solid."""
-        from neofoam_fem.io import Displacement, Fixed, FixedComponents
-        from neofoam_fem.postprocess import _of_all, _surface_points
+        from neofoam_fem.io import Displacement, Fixed, FixedComponents  # noqa: PLC0415
+        from neofoam_fem.postprocess import _of_all, _surface_points  # noqa: PLC0415
 
         region = self._region
         distances = {}
@@ -235,7 +235,7 @@ def refine_and_rerun(
     config: RefinementConfig, solve: Callable[[], Context], mesh_region: str
 ) -> Context:
     """Run the case of the working directory in passes; the Context of the last one."""
-    from mpi4py import MPI
+    from mpi4py import MPI  # noqa: PLC0415
 
     comm = MPI.COMM_WORLD
     case = Path.cwd()
@@ -278,8 +278,8 @@ def refine_and_rerun(
 
 
 def _checked_mesh(solid_file: Path, mesh_region: str) -> Any:
-    from neofoam_fem.io import GmshFile
-    from neofoam_fem.region import load_case
+    from neofoam_fem.io import GmshFile  # noqa: PLC0415
+    from neofoam_fem.region import load_case  # noqa: PLC0415
 
     region = None if mesh_region == "region0" else mesh_region
     spec = load_case(Path("."), region).mesh
@@ -360,7 +360,7 @@ def _prepare(
     solid_file: Path,
 ) -> int:
     """Write the case of the next pass; its number of cells."""
-    import yaml
+    import yaml  # noqa: PLC0415
 
     _copy_case(case, target)
     mesh = target / "constant" / "refined.msh"
@@ -427,8 +427,8 @@ def remesh(
     with the patches and bodies of ``first``; the number of cells.
 
     ``latest`` is the finest mesh so far, whose nodes carry the new sizes."""
-    import gmsh
-    from scipy.spatial import cKDTree
+    import gmsh  # noqa: PLC0415
+    from scipy.spatial import cKDTree  # noqa: PLC0415
 
     gmsh.initialize(interruptible=False)
     try:
@@ -496,7 +496,7 @@ def _generate(
 ) -> int:
     """Mesh ``geometry`` with the smallest of ``sizes`` (corners and values of cells) times
     ``scale``; the number of cells."""
-    import gmsh
+    import gmsh  # noqa: PLC0415
 
     gmsh.clear()
     gmsh.model.occ.importShapes(str(geometry))

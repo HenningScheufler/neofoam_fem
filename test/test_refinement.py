@@ -161,7 +161,7 @@ def test_the_new_mesh_keeps_the_patches_and_follows_the_cad_file(
     assert len(faces) > 2 * len(before.facets("hole"))
     nodes = after.mesh.geometry.x
     after.mesh.topology.create_connectivity(2, 0)
-    from dolfinx.mesh import entities_to_geometry
+    from dolfinx.mesh import entities_to_geometry  # noqa: PLC0415
 
     corners = nodes[entities_to_geometry(after.mesh, 2, faces)]
     np.testing.assert_allclose(np.hypot(*corners[..., :2].reshape(-1, 2).T), RADIUS, rtol=1e-6)

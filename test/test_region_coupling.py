@@ -43,9 +43,9 @@ def _run_multi_region(
 ) -> tuple[dict[str, Any], list[Any]]:
     """Each region's final Context and every time step's coupling outcome; ``solvers``
     (name -> spec) are resolved before the registry."""
-    from neofoam.framework.execution_observer import ExecutionObserver, observe
+    from neofoam.framework.execution_observer import ExecutionObserver, observe  # noqa: PLC0415
 
-    from neofoam_fem.solver import run_multi_region
+    from neofoam_fem.solver import run_multi_region  # noqa: PLC0415
 
     class Outcomes(ExecutionObserver):
         def __init__(self) -> None:
@@ -238,23 +238,31 @@ def test_composite_slab_with_neofoam_heat_conduction(composite_slab: Path) -> No
 def _uniform_load_fluid(traction: list[float]) -> Any:
     """A "fluid" region with a coupled patch ``wall``: it sends a constant traction at a row
     of face centres along y = 0.1 and keeps the displacement it receives at its points."""
-    from neofoam.algorithms.solution_loop.config import TimeControlConfig
-    from neofoam.algorithms.solution_loop.solution_loop import SolutionLoopPredicate, solutionLoop
-    from neofoam.framework.context import Context
-    from neofoam.framework.coupling import Participant, Patch, coupled, coupling
-    from neofoam.framework.initialization import (
+    from neofoam.algorithms.solution_loop.config import TimeControlConfig  # noqa: PLC0415
+    from neofoam.algorithms.solution_loop.solution_loop import (  # noqa: PLC0415
+        SolutionLoopPredicate,
+        solutionLoop,
+    )
+    from neofoam.framework.context import Context  # noqa: PLC0415
+    from neofoam.framework.coupling import Participant, Patch, coupled, coupling  # noqa: PLC0415
+    from neofoam.framework.initialization import (  # noqa: PLC0415
         InitializerBuilder,
         LoadResult,
         StagedInitRunner,
         StagedInitSpec,
     )
-    from neofoam.framework.initialization import model as init_model
-    from neofoam.framework.model import ModelRuntime
-    from neofoam.framework.operations import IterativeOp, Operation, Operations, StepBuilder
-    from neofoam.framework.solver import Solver
-    from neofoam.framework.types import OperationMetadata
-    from neofoam.io import YAML, IOStrategy
-    from neofoam.solver.regions import WallDisplacement, WallTraction
+    from neofoam.framework.initialization import model as init_model  # noqa: PLC0415
+    from neofoam.framework.model import ModelRuntime  # noqa: PLC0415
+    from neofoam.framework.operations import (  # noqa: PLC0415
+        IterativeOp,
+        Operation,
+        Operations,
+        StepBuilder,
+    )
+    from neofoam.framework.solver import Solver  # noqa: PLC0415
+    from neofoam.framework.types import OperationMetadata  # noqa: PLC0415
+    from neofoam.io import YAML, IOStrategy  # noqa: PLC0415
+    from neofoam.solver.regions import WallDisplacement, WallTraction  # noqa: PLC0415
 
     @IOStrategy(YAML("system/controlDict.yaml"))
     class ControlDict(TimeControlConfig):
@@ -420,12 +428,21 @@ def test_one_way_fsi_cantilever_under_a_coupled_traction(
 
 
 def test_coupled_ports_are_declared_and_the_solver_resolves(tmp_path: Path) -> None:
-    from neofoam.framework.solver.registry import resolve_solver
-    from neofoam.solver.regions import NearWallTemperature, WallDisplacement, WallTraction
+    from neofoam.framework.solver.registry import resolve_solver  # noqa: PLC0415
+    from neofoam.solver.regions import (  # noqa: PLC0415
+        NearWallTemperature,
+        WallDisplacement,
+        WallTraction,
+    )
 
-    from neofoam_fem.io import SolidCase
-    from neofoam_fem.region import ConductionPort, ForcePort, coupled_ports, solidFEM
-    from neofoam_fem.solid import SolidRegion
+    from neofoam_fem.io import SolidCase  # noqa: PLC0415
+    from neofoam_fem.region import (  # noqa: PLC0415
+        ConductionPort,
+        ForcePort,
+        coupled_ports,
+        solidFEM,
+    )
+    from neofoam_fem.solid import SolidRegion  # noqa: PLC0415
 
     case = SolidCase.model_validate(
         {

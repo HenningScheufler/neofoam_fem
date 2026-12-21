@@ -113,7 +113,7 @@ def test_the_volume_integral_of_the_temperature_is_exact_for_degree_2() -> None:
 
 
 def test_contact_force_and_a_body_selection(tmp_path: Path) -> None:
-    from test_contact import P, _blocks, _contact_case
+    from test_contact import P, _blocks, _contact_case  # noqa: PLC0415
 
     region = _contact_case(_blocks(tmp_path / "blocks.msh", glued=False), traction=-P)
     region.mechanical.solve()  # type: ignore[union-attr]
@@ -167,9 +167,9 @@ def test_a_run_writes_the_declared_tables(tmp_path: Path) -> None:
 
 
 def test_mcp_lists_the_solid_sources() -> None:
-    from neofoam.io.schema import post_catalog
+    from neofoam.io.schema import post_catalog  # noqa: PLC0415
 
-    from neofoam_fem import plugin  # noqa: F401  # what neofoam imports as a plugin
+    from neofoam_fem import plugin  # noqa: F401, PLC0415
 
     types = {p.type for p in post_catalog() if p.family == "Source"}
 

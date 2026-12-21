@@ -1,3 +1,5 @@
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -72,10 +74,7 @@ def test_unsupported_io():
 @pytest.mark.parametrize("command", [["solve"], ["region", "-case"]])
 @pytest.mark.parametrize("backend", ["vtkhdf", "vtx"])
 def test_directory_entry_points(tmp_path, command, backend):
-    import subprocess
-    import sys
-
-    import h5py
+    import h5py  # noqa: PLC0415
 
     for folder in ("constant", "system", "0"):
         (tmp_path / folder).mkdir()

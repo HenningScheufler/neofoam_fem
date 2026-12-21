@@ -30,10 +30,10 @@ class FieldIO(Io):
 
 def write_uniform(path: Path, values: dict) -> None:
     """One carrier vertex. Each named field array holds exactly one tuple."""
-    from vtkmodules.util.numpy_support import numpy_to_vtk
-    from vtkmodules.vtkCommonCore import vtkPoints
-    from vtkmodules.vtkCommonDataModel import VTK_VERTEX, vtkUnstructuredGrid
-    from vtkmodules.vtkIOHDF import vtkHDFWriter
+    from vtkmodules.util.numpy_support import numpy_to_vtk  # noqa: PLC0415
+    from vtkmodules.vtkCommonCore import vtkPoints  # noqa: PLC0415
+    from vtkmodules.vtkCommonDataModel import VTK_VERTEX, vtkUnstructuredGrid  # noqa: PLC0415
+    from vtkmodules.vtkIOHDF import vtkHDFWriter  # noqa: PLC0415
 
     grid = vtkUnstructuredGrid()
     points = vtkPoints()
@@ -56,7 +56,7 @@ def write_uniform(path: Path, values: dict) -> None:
 
 class UniformData:
     def __init__(self, path: Path):
-        from vtkmodules.vtkIOHDF import vtkHDFReader
+        from vtkmodules.vtkIOHDF import vtkHDFReader  # noqa: PLC0415
 
         reader = vtkHDFReader()
         if not path.is_file() or not reader.CanReadFile(str(path)):

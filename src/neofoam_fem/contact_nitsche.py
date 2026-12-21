@@ -72,9 +72,9 @@ def with_contact_ghosts(mesh: "SolidMesh", contacts: list[Contact]) -> "SolidMes
     msh = mesh.mesh
     if msh.comm.size == 1:
         return mesh
-    from dolfinx_contact.parallel_mesh_ghosting import create_contact_mesh
+    from dolfinx_contact.parallel_mesh_ghosting import create_contact_mesh  # noqa: PLC0415
 
-    from neofoam_fem.mesh import SolidMesh
+    from neofoam_fem.mesh import SolidMesh  # noqa: PLC0415
 
     tdim = msh.topology.dim
     names = list(dict.fromkeys(p for c in contacts for p in (c.slave, c.master)))
@@ -114,8 +114,8 @@ class NitscheContactSolver:
         self, problem: "MechanicalProblem", contacts: list[Contact], max_iterations: int = 50
     ) -> None:
         try:
-            from dolfinx_contact.cpp import ContactMode
-            from dolfinx_contact.general_contact.contact_problem import (
+            from dolfinx_contact.cpp import ContactMode  # noqa: PLC0415
+            from dolfinx_contact.general_contact.contact_problem import (  # noqa: PLC0415
                 ContactProblem,
                 FrictionLaw,
             )
@@ -185,7 +185,7 @@ class NitscheContactSolver:
             PETSc.IntType
         )
 
-        from neofoam_fem.solid import _AMG, _LU, _rigid_body_modes
+        from neofoam_fem.solid import _AMG, _LU, _rigid_body_modes  # noqa: PLC0415
 
         self._iterative = problem.settings.linear_solver == "iterative"
         self._A = self._contact.create_matrix(self._a)

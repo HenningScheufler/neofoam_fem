@@ -34,10 +34,10 @@ def test_solvers_entry_points_are_run_argv_callables() -> None:
 @pytest.mark.neofoam
 def test_region_solver_entry_point_resolves_through_the_neofoam_registry() -> None:
     pytest.importorskip("neofoam.framework.coupling", exc_type=ImportError)
-    from neofoam.framework.solver import registry
+    from neofoam.framework.solver import registry  # noqa: PLC0415
 
-    from neofoam_fem import plugin  # importing it installs the lookup
-    from neofoam_fem.region import solidFEM
+    from neofoam_fem import plugin  # importing it installs the lookup  # noqa: PLC0415
+    from neofoam_fem.region import solidFEM  # noqa: PLC0415
 
     plugin.install()
     assert registry.resolve_solver("solidFEM") is solidFEM

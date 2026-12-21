@@ -26,7 +26,7 @@ def load_case(source: Path, name: str) -> object:
 
 
 def main(argv: list[str]) -> int:
-    from neofoam_fem.discipline import CaseFailedError
+    from neofoam_fem.discipline import CaseFailedError  # noqa: PLC0415
 
     source, name, run_dir = Path(argv[0]), argv[1], Path(argv[2])
     case = load_case(source, name)

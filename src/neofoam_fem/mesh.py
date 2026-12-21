@@ -122,8 +122,8 @@ def read_msh(
     path: Path | str, gdim: int = 3, scale: float = 1.0, comm: MPI.Comm = MPI.COMM_WORLD
 ) -> SolidMesh:
     """Read a gmsh ``.msh``; physical groups of dimension ``gdim - 1`` become patches."""
-    import gmsh
-    from dolfinx.io import gmsh as dgmsh
+    import gmsh  # noqa: PLC0415
+    from dolfinx.io import gmsh as dgmsh  # noqa: PLC0415
 
     # dolfinx's read_from_msh starts gmsh with its Ctrl-C handler, which Python installs on
     # the main thread only; a multiRun region reads its mesh on a thread of its own
@@ -189,7 +189,7 @@ def step_to_msh(
     times ``scale``); the first matching patch wins, unmatched surfaces go to ``wall``.
     ``size`` is the target element size in the same units.
     """
-    import gmsh
+    import gmsh  # noqa: PLC0415
 
     gmsh.initialize()
     try:

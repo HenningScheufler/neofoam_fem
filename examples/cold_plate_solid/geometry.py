@@ -12,8 +12,9 @@ along x, two battery cells sitting on its top, bolted to the vehicle at four cor
 Patches (3D): ``cell1``, ``cell2`` (cell footprints on the top), ``top`` (rest of the top),
 ``bolts`` (corner pads on the bottom, held down in z, sliding in-plane),
 ``pin_fixed``, ``pin_slide`` (2 mm locating pins in the two pads on y = 0: one fixed in x
-and y, one in y only, so the plate expands freely in its plane), ``bottom``, ``channel`` (all channel walls), ``ends``
-(x = 0 and x = L faces), ``sides`` (y = 0 and y = W).
+and y, one in y only, so the plate expands freely in its plane),
+``bottom``, ``channel`` (all channel walls), ``ends`` (x = 0 and x = L faces),
+``sides`` (y = 0 and y = W).
 Patches (2D section): ``cells`` (footprints on the top), ``top``, ``interface`` (channel wall),
 ``ends``.
 """
@@ -57,7 +58,7 @@ def _within(value: float, lo: float, hi: float, tol: float = 1e-6) -> bool:
 
 def make_plate(path: Path, g: PlateGeometry = PlateGeometry(), size: float = 2.5e-3) -> Path:
     """Mesh the 3D plate (tetrahedra) into ``path`` (.msh) with the patches above."""
-    import gmsh
+    import gmsh  # noqa: PLC0415
 
     gmsh.initialize()
     try:
@@ -146,7 +147,7 @@ def make_plate(path: Path, g: PlateGeometry = PlateGeometry(), size: float = 2.5
 
 def make_section(path: Path, g: PlateGeometry = PlateGeometry(), size: float = 0.5e-3) -> Path:
     """Mesh the 2D section above one channel (quadrilaterals) into ``path``."""
-    import gmsh
+    import gmsh  # noqa: PLC0415
 
     gmsh.initialize()
     try:

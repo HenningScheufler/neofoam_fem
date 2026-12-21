@@ -84,7 +84,7 @@ class Gradients:
     Raises at once, before the solve, for a patch or a problem it does not support."""
 
     def __init__(self, region: Any, entries: list[Entry]) -> None:
-        from neofoam_fem.sensitivity import check  # dolfinx only here
+        from neofoam_fem.sensitivity import check  # dolfinx only here  # noqa: PLC0415
 
         for entry in entries:
             check(region.mechanical, entry)
@@ -97,13 +97,13 @@ class Gradients:
 
     def value(self, name: str) -> float:
         """The objective for the current solution, without an adjoint solve."""
-        from neofoam_fem.sensitivity import objective_value
+        from neofoam_fem.sensitivity import objective_value  # noqa: PLC0415
 
         return objective_value(self._region.mechanical, self._entry(name))
 
     def compute(self, name: str) -> tuple[float, dict[str, np.ndarray]]:
         """The objective and its gradients by what they are taken, for the current solution."""
-        from neofoam_fem.sensitivity import objective_gradient
+        from neofoam_fem.sensitivity import objective_gradient  # noqa: PLC0415
 
         return objective_gradient(self._region.mechanical, self._entry(name))
 

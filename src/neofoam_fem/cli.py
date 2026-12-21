@@ -21,21 +21,25 @@ import numpy as np
 
 
 def _solve(args: argparse.Namespace) -> None:
-    import yaml
+    import yaml  # noqa: PLC0415
 
-    from neofoam_fem.io import SolidCase
-    from neofoam_fem.solid import ResultWriter, SolidRegion
+    from neofoam_fem.io import SolidCase  # noqa: PLC0415
+    from neofoam_fem.solid import ResultWriter, SolidRegion  # noqa: PLC0415
 
     path = Path(args.case)
     if path.is_dir():
-        from neofoam_fem.case_config import load_split_case, read_yaml
-        from neofoam_fem.time_steps import TimePhase
+        from neofoam_fem.case_config import load_split_case, read_yaml  # noqa: PLC0415
+        from neofoam_fem.time_steps import TimePhase  # noqa: PLC0415
 
         case = load_split_case(path)
         control = read_yaml(path / "system/controlDict.yaml")
         phases = [TimePhase.model_validate(phase) for phase in control.get("timeSteps", [])]
-        steps = (float(control.get("startTime", 0)), float(control["endTime"]),
-                 float(control["deltaT"]), phases)
+        steps = (
+            float(control.get("startTime", 0)),
+            float(control["endTime"]),
+            float(control["deltaT"]),
+            phases,
+        )
         root = path
     else:
         case = SolidCase.model_validate(yaml.safe_load(path.read_text()))
@@ -44,7 +48,7 @@ def _solve(args: argparse.Namespace) -> None:
     region = SolidRegion(case, case_dir=root.resolve())
     writer = ResultWriter(region, Path(args.out)) if args.out else None
     if path.is_dir() and not args.out:
-        from neofoam_fem.solid_model import make_writer, output_config
+        from neofoam_fem.solid_model import make_writer, output_config  # noqa: PLC0415
 
         output = output_config(control, root)
         if output:
@@ -87,7 +91,7 @@ def main(argv: list[str] | None = None) -> None:
         "--patch", action="append", default=[], help="name:x0,x1,y0,y1,z0,z1 (scaled units)"
     )
     if argv and argv[0] in ("region", "multirun"):
-        from neofoam_fem import solver
+        from neofoam_fem import solver  # noqa: PLC0415
 
         run = solver.run if argv[0] == "region" else solver.run_multi_region
         run(["neofoam-fem", *argv[1:]])
@@ -96,11 +100,11 @@ def main(argv: list[str] | None = None) -> None:
     if args.command == "solve":
         _solve(args)
     elif args.command == "schema":
-        from neofoam_fem.io import SolidCase
+        from neofoam_fem.io import SolidCase  # noqa: PLC0415
 
         print(json.dumps(SolidCase.model_json_schema(), indent=2))
     elif args.command == "step-to-msh":
-        from neofoam_fem.mesh import step_to_msh
+        from neofoam_fem.mesh import step_to_msh  # noqa: PLC0415
 
         patches = dict(_patch_selector(p) for p in args.patch)
         step_to_msh(args.step, args.msh, args.size, patches, args.scale, args.order)  # type: ignore[arg-type]

@@ -57,9 +57,9 @@ def slab_case(tmp_path: Path):  # type: ignore[no-untyped-def]
 
 
 def test_discipline_evaluates_the_analytic_slab(slab_case, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
-    from gemseo import create_scenario
+    from gemseo import create_scenario  # noqa: PLC0415
 
-    from neofoam_fem.io import design_space
+    from neofoam_fem.io import design_space  # noqa: PLC0415
 
     discipline = slab_case.discipline()
 
@@ -102,7 +102,7 @@ def _rss_mb() -> float:
 
 def test_in_process_evaluations_do_not_leak_memory() -> None:
     """Five in-process 3D thermoelastic solves (P2, LU): resident memory stays flat."""
-    from neofoam_fem.io import Box, Fixed, MechanicalSettings, Traction
+    from neofoam_fem.io import Box, Fixed, MechanicalSettings, Traction  # noqa: PLC0415
 
     class Load(Io):
         t: float = Var(1e4, 0.0, 1e6, "Pa", "traction")

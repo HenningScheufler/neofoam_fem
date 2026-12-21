@@ -12,6 +12,7 @@ The same commands are ``neofoam-fem region`` / ``neofoam-fem multirun``.
 
 import importlib
 import os
+import sys
 from pathlib import Path
 from typing import Any, Optional
 
@@ -33,7 +34,7 @@ def _enter_case(argv: list[str]) -> None:
 
 def run(argv: list[str]) -> Any:
     """Run a solidFEM case (``-case``, ``-region``) with NeoFOAM's time loop."""
-    from neofoam_fem.region import run as run_region
+    from neofoam_fem.region import run as run_region  # noqa: PLC0415
 
     _enter_case(argv)
     print("neofoam_fem: solver solidFEM", flush=True)
@@ -52,6 +53,4 @@ def run_multi_region(argv: list[str]) -> Any:
 
 
 if __name__ == "__main__":
-    import sys
-
     run_multi_region(sys.argv)

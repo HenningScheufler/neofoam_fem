@@ -99,7 +99,7 @@ class _StepProblem(LinearProblem):
         if key is None or self._key is None or not math.isclose(key, self._key, rel_tol=1e-9):
             self._key = key
             return super().solve()
-        from petsc4py import PETSc
+        from petsc4py import PETSc  # noqa: PLC0415
 
         with self.b.localForm() as b:
             b.set(0.0)
@@ -115,8 +115,8 @@ class _StepProblem(LinearProblem):
 
 def _rigid_body_modes(V: fem.FunctionSpace) -> Any:
     """The rigid body modes of a vector space as a PETSc near-null space (for GAMG)."""
-    from dolfinx import la
-    from petsc4py import PETSc
+    from dolfinx import la  # noqa: PLC0415
+    from petsc4py import PETSc  # noqa: PLC0415
 
     gdim = V.mesh.geometry.dim
     n_modes = 3 if gdim == 2 else 6
@@ -140,9 +140,6 @@ def _rigid_body_modes(V: fem.FunctionSpace) -> Any:
         for v in vecs
     ]
     return PETSc.NullSpace().create(vectors=petsc_vecs, comm=V.mesh.comm)
-
-
-
 
 
 def _allreduce(value: float, op: Any, comm: MPI.Comm) -> float:
@@ -532,27 +529,37 @@ class MechanicalProblem:
         self._problem: Optional[_StepProblem] = None
         if settings.contact:  # the contact solver assembles and solves on its own
             if settings.contact[0].method == "nitsche":
-                from neofoam_fem.contact_nitsche import NitscheContactSolver
+                from neofoam_fem.contact_nitsche import NitscheContactSolver  # noqa: PLC0415
 
                 self._contact = NitscheContactSolver(
                     self, settings.contact, settings.contact_iterations
                 )
             elif settings.contact[0].method == "flexibility":
-                from neofoam_fem.contact_flexibility import FlexibilityContactSolver
+                from neofoam_fem.contact_flexibility import (  # noqa: PLC0415
+                    FlexibilityContactSolver,
+                )
 
                 self._contact = FlexibilityContactSolver(
                     self, settings.contact, settings.contact_iterations
                 )
             else:
-                from neofoam_fem.contact import ContactSolver
+                from neofoam_fem.contact import ContactSolver  # noqa: PLC0415
 
                 self._contact = ContactSolver(self, settings.contact, settings.contact_iterations)
             return
         options = (_AMG if iterative else _LU) | settings.petsc_options
         if iterative and settings.density is not None:
-            options = options | (_AMG_DENSITY if not settings.petsc_options else {
-                key: value for key, value in _AMG_DENSITY.items() if _AMG.get(key) != value
-            }) | settings.density_petsc_options
+            options = (
+                options
+                | (
+                    _AMG_DENSITY
+                    if not settings.petsc_options
+                    else {
+                        key: value for key, value in _AMG_DENSITY.items() if _AMG.get(key) != value
+                    }
+                )
+                | settings.density_petsc_options
+            )
         self._problem = _StepProblem(
             a,
             L,
@@ -755,7 +762,7 @@ class SolidRegion:
             mesh = create_mesh(spec, comm)
         contacts = case.mechanical.contact if case.mechanical else []
         if contacts and contacts[0].method == "nitsche":
-            from neofoam_fem.contact_nitsche import with_contact_ghosts
+            from neofoam_fem.contact_nitsche import with_contact_ghosts  # noqa: PLC0415
 
             mesh = with_contact_ghosts(mesh, contacts)
         self.mesh = mesh
@@ -815,7 +822,7 @@ class SolidRegion:
             start, end, dt, phases = time_control
             if dt <= 0 or end <= start:
                 raise ValueError("time control requires positive deltaT and endTime > startTime")
-        from neofoam_fem.time_steps import next_step
+        from neofoam_fem.time_steps import next_step  # noqa: PLC0415
 
         self.time = start
         while self.time < end - 1e-10 * dt:
@@ -887,7 +894,7 @@ class ResultWriter:
     interpolated onto P1 / DG0 so one mesh carries all of them."""
 
     def __init__(self, region: SolidRegion, directory: Path) -> None:
-        from dolfinx.io import VTXWriter
+        from dolfinx.io import VTXWriter  # noqa: PLC0415
 
         directory.mkdir(parents=True, exist_ok=True)
         self.region = region

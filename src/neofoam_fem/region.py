@@ -117,7 +117,7 @@ def case_file(case_dir: Path, region: Optional[str]) -> Path:
 
 def load_case(case_dir: Path = Path("."), region: Optional[str] = None) -> SolidCase:
     """The region's :class:`SolidCase` from ``constant/<region>/solid.yaml``."""
-    from neofoam_fem.case_config import load_split_case
+    from neofoam_fem.case_config import load_split_case  # noqa: PLC0415
 
     config_region = "" if region in (None, "region0") else region
     if (case_dir / "system" / config_region / "numerics.yaml").is_file():
@@ -220,7 +220,7 @@ def create_init(case_dir: Optional[Path] = None, region: Optional[str] = None) -
 
     @spec_builder.load
     def load_config() -> LoadResult:
-        from mpi4py import MPI  # only where a case runs: it starts MPI
+        from mpi4py import MPI  # only where a case runs: it starts MPI  # noqa: PLC0415
 
         loop = ModelRuntime(
             spec=solutionLoop,

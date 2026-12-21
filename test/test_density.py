@@ -117,7 +117,7 @@ def test_the_filter_spreads_one_cell_by_its_distance(
 ) -> None:
     """Cells of 0.5 m, radius 0.75 m: weights 0.75 (itself), 0.25 (4 beside), 0.043 (diagonal).
     Cell (i, j) is number ``i * 4 + j``, also in the output."""
-    import h5py
+    import h5py  # noqa: PLC0415
 
     values = np.zeros(24)
     values[2 * 4 + 1] = 1.0

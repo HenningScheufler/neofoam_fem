@@ -217,7 +217,7 @@ class ContactSolver:
         apply_lifting(self._b, [self._a], bcs=[self._bcs])
         self._b.ghostUpdate(addv=PETSc.InsertMode.ADD, mode=PETSc.ScatterMode.REVERSE)
         set_bc(self._b, self._bcs)
-        from neofoam_fem.solid import _AMG, _LU, _rigid_body_modes
+        from neofoam_fem.solid import _AMG, _LU, _rigid_body_modes  # noqa: PLC0415
 
         self._ksp = PETSc.KSP().create(MPI.COMM_SELF)
         prefix = f"nfm_contact_{id(self)}_"

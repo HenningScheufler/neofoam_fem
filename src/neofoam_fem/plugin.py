@@ -9,6 +9,7 @@ NeoFOAM's ``neofoam.framework.solver.registry.resolve_solver`` (which ``multiRun
 keep precedence. ``docs/neofoam-region-solvers.patch`` is the same change for NeoFOAM itself.
 """
 
+import sys
 from importlib import metadata
 from typing import Any, Callable
 
@@ -49,16 +50,14 @@ def _wrap(builtin: Callable[[str], Any]) -> Callable[[str], Any]:
 
 def resolve_solver(name: str) -> Any:
     """A built-in solver spec, else one from the ``neofoam.region_solvers`` entry points."""
-    from neofoam.framework.solver import registry
+    from neofoam.framework.solver import registry  # noqa: PLC0415
 
     return _wrap(registry.resolve_solver)(name)
 
 
 def install() -> None:
     """Wrap the registry's ``resolve_solver`` (and the binding multiRun imported, if loaded)."""
-    import sys
-
-    from neofoam.framework.solver import registry
+    from neofoam.framework.solver import registry  # noqa: PLC0415
 
     registry.resolve_solver = _wrap(registry.resolve_solver)
     builtin_names = registry.list_solver_names
