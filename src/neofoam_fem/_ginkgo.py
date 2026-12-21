@@ -19,6 +19,7 @@ class GinkgoPC:
                 "The FEM Ginkgo backend requires the optional native/ginkgo bridge"
             ) from exc
         pc = settings.preconditioner
+        mg = pc if isinstance(pc, Multigrid) else Multigrid(type="Multigrid")
         self.solver = Solver(
             settings.executor,
             settings.device_id,
@@ -26,8 +27,16 @@ class GinkgoPC:
             settings.max_iterations,
             settings.solver,
             pc if isinstance(pc, str) else pc.type.lower(),
-            pc.nCellsInCoarsestLevel if isinstance(pc, Multigrid) else 64,
+            mg.nCellsInCoarsestLevel,
             pc.max_block_size if isinstance(pc, Jacobi) else 1,
+            mg.max_levels,
+            mg.cycle,
+            mg.smoother_iters,
+            mg.smoother_relax,
+            mg.coarsening.max_iterations,
+            mg.coarsening.max_unassigned_ratio,
+            mg.coarsening.deterministic,
+            mg.coarsening.skip_sorting,
         )
 
     def apply(self, pc, rhs, solution) -> None:

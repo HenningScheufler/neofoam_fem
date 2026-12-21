@@ -230,3 +230,109 @@ set `results: {type: vtx, file: results/vtx}` where file names a directory.
 Omit writers within fieldIO to disable result output. Standalone `--out`
 overrides the configuration with VTX. Without fieldIO, legacy inline values
 and output defaults remain in effect.
+### Optional Ginkgo FEM solves
+
+The default FEM backend is PETSc. Thermal problems use MUMPS LU and mechanical
+problems use the existing `linear_solver` selection in `solid.yaml`. To opt in
+for either physics, set its backend in the case's `system/numerics.yaml`.
+The FEM settings apply to all FEM regions in that case. Either block can be
+omitted to keep its PETSc default.
+
+```yaml
+fem:
+  thermal:
+    backend: ginkgo
+    executor: reference
+    rtol: 1.0e-10
+    max_iterations: 2000
+    solver: gmres
+    preconditioner: {type: Multigrid, nCellsInCoarsestLevel: 64}
+  mechanical:
+    backend: petsc
+    solver: cg
+    preconditioner: gamg
+```
+
+For MCP, use solver `fenicsxSolid` and config key `fem_numerics_config`
+with the same `fem` mapping. This requires a multiphysics NeoFOAM installation
+with `neofoam.framework.coupling` and the registered Ginkgo solver models.
+The MCP adapter validates the supported subset against those models.
+Standalone solves use the FEM schema without importing OpenFOAM.
+
+* PETSc accepts `lu` (MUMPS, omit the preconditioner), `cg`, `gmres` and
+  `bcgs` (BiCGSTAB). Iterative choices accept `none`, `jacobi` and `gamg`.
+  Specifying only an iterative method selects GAMG. Specifying only a
+  preconditioner selects CG. Previously ignored PETSc preconditioner settings
+  now activate an iterative solve. Executor and device settings belong to
+  Ginkgo only. Contact solvers keep their own PETSc settings. The structured
+  `{type: GAMG}` preconditioner accepts `coarse_eq_limit`, `threshold`, and
+  `agg_nsmooths`.
+* Ginkgo accepts `cg` (default), `gmres` and `bicgstab`. Use `jacobi`
+  (point Jacobi, default), `none`, `{type: Jacobi, max_block_size: 2}`
+  or `multigrid` (one V-cycle with deterministic PGM coarsening).
+  The structured Multigrid config also accepts `max_levels`, `cycle` (`v`,
+  `f`, or `w`), `smoother_iters` and `smoother_relax` for the default
+  smoother, and `coarsening` options `max_iterations`,
+  `max_unassigned_ratio`, `deterministic`, and `skip_sorting`.
+  Rebuild the extension after upgrading because its constructor changed.
+* Use CG for symmetric positive-definite systems. Both iterative backends
+  default to `rtol: 1.0e-10` and `max_iterations: 2000`. GMRES restarts at 30.
+  Ginkgo checks the final relative residual explicitly.
+
+DOLFINx and PETSc assemble and apply boundary conditions. PETSc
+`getValuesCSR()` still copies the matrix on every solve. Wide indices
+require conversion to int32. The CPU bridge views the exported CSR arrays
+and PETSc vector buffers synchronously, with separate residual workspace.
+It uses Ginkgo directly. NeoN's solver expects NeoN matrix and executor
+objects and its distributed setup is outside this bridge.
+
+Ginkgo supports a single-rank mesh communicator with real double-precision
+PETSc and CSR indices that fit in 32 bits. Distributed FEM solves use PETSc.
+Choose `reference` for the serial CPU executor or `omp` for a Ginkgo build
+with OpenMP support. `cuda` and `hip` require the corresponding Ginkgo build
+and a visible GPU. Set `device_id` to select the GPU (default `0`).
+GPU solves copy the PETSc assembly from host to device and return the solution
+to host.
+
+Build the optional bridge with CMake, nanobind in the FEM Python environment,
+and a Ginkgo development installation that provides `GinkgoConfig.cmake`.
+When running in a process with NeoFOAM, use the same Ginkgo build as NeoFOAM.
+If Ginkgo was built with MPI, its MPI runtime must also be compatible with the
+one loaded by DOLFINx and PETSc. A Ginkgo build with MPI disabled suffices for
+standalone FEM.
+
+```sh
+cmake -S native/ginkgo -B build/ginkgo -DCMAKE_BUILD_TYPE=Release \
+  -DPython_EXECUTABLE="$(command -v python)" -DGinkgo_DIR=/path/to/lib/cmake/Ginkgo
+cmake --build build/ginkgo
+export PYTHONPATH="$PWD/build/ginkgo${PYTHONPATH:+:$PYTHONPATH}"
+```
+
+Run the serial comparison after building the bridge.
+
+```sh
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 python scripts/benchmark_solvers.py
+```
+
+The script assembles one thermal system on one rank. Each sample starts
+with a zero guess and times fresh solver and preconditioner setup, transfers,
+solve and an independent relative residual check through PETSc. Assembly and
+destruction are excluded. It reports five samples in milliseconds and their
+median after two warmups. The relative residual must be at most 1e-8.
+PETSc GAMG and Ginkgo PGM use different hierarchies and smoothers.
+
+To screen AMG configurations for serial heat conduction and check the shortlisted
+settings on additional grids, launch the profile script with one MPI rank and
+one thread:
+
+```sh
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 BLIS_NUM_THREADS=1
+python scripts/profile_ginkgo.py --mesh 64 128 256 --amg-grid --coarse-rows 64 128 256
+python scripts/profile_ginkgo.py --mesh 96 192 --amg-finalists --coarse-rows 64 256
+```
+
+For these structured thermal systems, a Ginkgo F-cycle with
+`nCellsInCoarsestLevel: 128` was the fastest shortlisted Ginkgo AMG setting
+from 16,641 through 66,049 unknowns. A V-cycle with 256 coarse rows was faster
+on the two smaller systems. These results cover one matrix family and fresh
+hierarchy setup per solve. FEM solver defaults are unchanged.

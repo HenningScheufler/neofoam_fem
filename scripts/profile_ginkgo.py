@@ -20,7 +20,7 @@ from petsc4py import PETSc
 
 from neofoam_fem._ginkgo import GinkgoPC
 from neofoam_fem.io import SolidCase
-from neofoam_fem.numerics import GinkgoSettings
+from neofoam_fem.numerics import Gamg, GinkgoSettings
 from neofoam_fem.solid import SolidRegion
 
 
@@ -31,6 +31,8 @@ def main():
     parser.add_argument("--executor", choices=["reference", "omp"], default="reference")
     parser.add_argument("--coarse-rows", nargs="+", type=int, default=[64])
     parser.add_argument("--ginkgo-only", action="store_true")
+    parser.add_argument("--amg-grid", action="store_true", help="Compare AMG tuning candidates")
+    parser.add_argument("--amg-finalists", action="store_true", help="Run the shortlisted AMG settings")
     args = parser.parse_args()
     if PETSc.COMM_WORLD.size != 1:
         raise SystemExit("Run on one MPI rank")
@@ -40,11 +42,41 @@ def main():
          "views_ms", "setup_ms", "apply_ms", "check_ms", "iterations", "relative_residual"]
     )
     rng = random.Random(3)
-    variants = [("ginkgo", "jacobi", None)] + [
-        ("ginkgo", "multigrid", coarse) for coarse in args.coarse_rows
+    variants = [("ginkgo", "jacobi", "", {})] + [
+        ("ginkgo", "multigrid", str(coarse), {"nCellsInCoarsestLevel": coarse})
+        for coarse in args.coarse_rows
     ]
+    if args.amg_grid or args.amg_finalists:
+        for name, options in [
+            ("coarse128-relax07", {"smoother_relax": 0.7}),
+            ("coarse128-relax11", {"smoother_relax": 1.1}),
+            ("coarse128-sweeps2", {"smoother_iters": 2}),
+            ("coarse128-W", {"cycle": "w"}),
+            ("coarse128-F", {"cycle": "f"}),
+            ("coarse128-levels3", {"max_levels": 3}),
+            ("coarse128-pgm4", {"coarsening": {"max_iterations": 4}}),
+        ]:
+            if args.amg_finalists and name != "coarse128-F":
+                continue
+            variants.append(("ginkgo", "multigrid", name, {
+                "nCellsInCoarsestLevel": 128, **options,
+            }))
     if not args.ginkgo_only:
-        variants += [("petsc", "jacobi", None), ("petsc", "gamg", None)]
+        variants += [("petsc", "jacobi", "", {}), ("petsc", "gamg", "", {})]
+        if args.amg_grid or args.amg_finalists:
+            variants += [
+                ("petsc", "gamg", name, Gamg(type="GAMG", **options).options())
+                for name, options in [
+                    ("coarse64", {"coarse_eq_limit": 64}),
+                    ("coarse256", {"coarse_eq_limit": 256}),
+                    ("coarse1000", {"coarse_eq_limit": 1000}),
+                    ("threshold01", {"threshold": 0.1}),
+                    ("threshold02", {"threshold": 0.2}),
+                    ("agg0", {"agg_nsmooths": 0}),
+                    ("agg2", {"agg_nsmooths": 2}),
+                ]
+                if not args.amg_finalists or name == "coarse1000"
+            ]
     for count in args.mesh:
         case = SolidCase.model_validate({
             "mesh": {"type": "rectangle", "cells": [count, count]},
@@ -61,15 +93,13 @@ def main():
         rhs_norm = b.norm()
         nnz = int(A.getInfo()["nz_used"])
         for trial in range(args.repeats + 2):
-            for backend, pc, coarse in rng.sample(variants, len(variants)):
-                label = f"{backend}/{pc}" if coarse is None else f"{backend}/{pc}/{coarse}"
+            for backend, pc, name, options in rng.sample(variants, len(variants)):
+                label = f"{backend}/{pc}" + (f"/{name}" if name else "")
                 x.set(0)
                 phases = np.zeros(5)
                 start = perf_counter()
                 if backend == "ginkgo":
-                    preconditioner = pc if coarse is None else {
-                        "type": "Multigrid", "nCellsInCoarsestLevel": coarse,
-                    }
+                    preconditioner = {"type": "Multigrid", **options} if options else pc
                     solver = GinkgoPC(GinkgoSettings(
                         backend="ginkgo", executor=args.executor, preconditioner=preconditioner,
                         rtol=1e-8, max_iterations=4000,
@@ -88,11 +118,30 @@ def main():
                     ksp.setNormType(PETSc.KSP.NormType.UNPRECONDITIONED)
                     ksp.setTolerances(rtol=1e-8, atol=0, max_it=4000)
                     ksp.setErrorIfNotConverged(True)
-                    ksp.solve(b, x)
+                    if options:
+                        prefix = "fem_profile_"
+                        ksp.setOptionsPrefix(prefix)
+                        database = PETSc.Options(prefix)
+                        for key, value in options.items():
+                            database[key] = value
+                        try:
+                            ksp.setFromOptions()
+                        finally:
+                            for key in options:
+                                del database[key]
+                    if args.amg_grid or args.amg_finalists:
+                        setup_start = perf_counter()
+                        ksp.setUp()
+                        phases[1] = (perf_counter() - setup_start) * 1000
+                        apply_start = perf_counter()
+                        ksp.solve(b, x)
+                        phases[2] = (perf_counter() - apply_start) * 1000
+                    else:
+                        ksp.solve(b, x)
                     csr_ms = ""
                 total_ms = (perf_counter() - start) * 1000
                 if backend == "petsc":
-                    iterations = ksp.getIterationNumber()
+                    phases[4] = ksp.getIterationNumber()
                     ksp.destroy()
                 A.mult(x, r)
                 r.axpy(-1, b)
@@ -102,7 +151,8 @@ def main():
                 if trial >= 2:
                     writer.writerow([
                         count, A.size[0], nnz, label, trial - 1, total_ms, csr_ms,
-                        *(phases if backend == "ginkgo" else ["", "", "", "", iterations]), rel,
+                        *(phases if backend == "ginkgo" else
+                          ["", phases[1] or "", phases[2] or "", "", phases[4]]), rel,
                     ])
                     sys.stdout.flush()
         region.close()

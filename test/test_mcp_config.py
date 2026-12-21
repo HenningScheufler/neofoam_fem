@@ -87,14 +87,24 @@ def test_mcp_fem_numerics(tmp_path: Path) -> None:
     key = "fem_numerics_config"
     assert {c.name: c.file for c in tools.list_configs(solver)}[key] == "system/numerics.yaml"
     schema = tools.config_schema(solver, key).json_schema
-    assert {"PetscSettings", "GinkgoSettings", "Multigrid"} <= set(schema["$defs"])
+    assert {"PetscSettings", "GinkgoSettings", "Multigrid", "PgmCoarsening", "Gamg"} <= set(schema["$defs"])
     fem = {
         "thermal": {
             "backend": "ginkgo",
             "solver": "gmres",
-            "preconditioner": {"type": "Multigrid", "nCellsInCoarsestLevel": 32},
+            "preconditioner": {
+                "type": "Multigrid",
+                "nCellsInCoarsestLevel": 128,
+                "cycle": "f",
+                "smoother_iters": 2,
+                "coarsening": {"max_iterations": 4},
+            },
         },
-        "mechanical": {"backend": "petsc", "solver": "cg", "preconditioner": "gamg"},
+        "mechanical": {
+            "backend": "petsc",
+            "solver": "cg",
+            "preconditioner": {"type": "GAMG", "coarse_eq_limit": 1000},
+        },
     }
     tools.save_case(solver, {key: {"fem": fem}}, str(tmp_path))
     assert FemNumerics.load(tmp_path) == FemNumerics.model_validate(fem)

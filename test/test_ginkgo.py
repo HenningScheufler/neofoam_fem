@@ -17,7 +17,12 @@ from neofoam_fem.solid import SolidRegion  # noqa: E402
         "backend: ginkgo, solver: gmres, "
         "preconditioner: {type: Multigrid, nCellsInCoarsestLevel: 8}",
         "backend: ginkgo, solver: bicgstab, preconditioner: {type: Jacobi, max_block_size: 2}",
+        "backend: ginkgo, solver: cg, preconditioner: {type: Multigrid, "
+        "nCellsInCoarsestLevel: 8, cycle: f, max_levels: 3, smoother_iters: 2, "
+        "smoother_relax: 0.8, coarsening: {max_iterations: 4}}",
         "backend: petsc, solver: cg, preconditioner: gamg",
+        "backend: petsc, solver: cg, preconditioner: {type: GAMG, coarse_eq_limit: 64, "
+        "threshold: 0.05, agg_nsmooths: 1}",
         "backend: petsc, solver: gmres, preconditioner: jacobi",
         "backend: petsc, solver: bcgs, preconditioner: none",
     ],

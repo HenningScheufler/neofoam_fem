@@ -27,7 +27,10 @@ class Solver
     double tolerance_;
 
 public:
-    Solver(const char* executor, int device, double tolerance, int max_iterations, const char* method, const char* pc, int coarse, int block)
+    Solver(const char* executor, int device, double tolerance, int max_iterations, const char* method,
+           const char* pc, int coarse, int block, int levels, const char* cycle,
+           int smoother_iters, double smoother_relax, int pgm_iterations,
+           double pgm_unassigned, bool deterministic, bool skip_sorting)
         : tolerance_(tolerance)
     {
         const std::string_view name(executor);
@@ -52,9 +55,21 @@ public:
                 params.with_preconditioner(gko::preconditioner::Jacobi<double>::build()
                                                .with_max_block_size(block));
             } else if (preconditioner == "multigrid") {
+                using Cycle = gko::solver::multigrid::cycle;
+                const std::string_view kind(cycle);
+                const auto mg_cycle = kind == "w" ? Cycle::w : kind == "f" ? Cycle::f : Cycle::v;
+                auto pgm = gko::multigrid::Pgm<double>::build()
+                    .with_max_iterations(pgm_iterations)
+                    .with_max_unassigned_ratio(pgm_unassigned)
+                    .with_deterministic(deterministic)
+                    .with_skip_sorting(skip_sorting);
                 params.with_preconditioner(gko::solver::Multigrid::build()
-                    .with_mg_level(gko::multigrid::Pgm<double>::build().with_deterministic(true))
+                    .with_mg_level(pgm)
                     .with_min_coarse_rows(coarse)
+                    .with_max_levels(levels)
+                    .with_cycle(mg_cycle)
+                    .with_smoother_iters(smoother_iters)
+                    .with_smoother_relax(smoother_relax)
                     .with_criteria(gko::stop::Iteration::build().with_max_iters(1u)));
             } else if (preconditioner != "none") {
                 throw std::invalid_argument("Unsupported Ginkgo preconditioner");
@@ -158,7 +173,14 @@ public:
 NB_MODULE(_neofoam_fem_ginkgo, m)
 {
     nb::class_<Solver>(m, "Solver")
-        .def(nb::init<const char*, int, double, int, const char*, const char*, int, int>())
+        .def(nb::init<const char*, int, double, int, const char*, const char*, int, int,
+                      int, const char*, int, double, int, double, bool, bool>(),
+             nb::arg("executor"), nb::arg("device"), nb::arg("rtol"), nb::arg("max_iterations"),
+             nb::arg("solver"), nb::arg("preconditioner"), nb::arg("coarse_rows"),
+             nb::arg("block_size"), nb::arg("levels") = 10, nb::arg("cycle") = "v",
+             nb::arg("smoother_iters") = 1, nb::arg("smoother_relax") = 0.9,
+             nb::arg("pgm_iterations") = 15, nb::arg("pgm_unassigned") = 0.05,
+             nb::arg("deterministic") = true, nb::arg("skip_sorting") = false)
         .def("solve", &Solver::solve, nb::arg("rows"), nb::arg("cols"), nb::arg("values"),
              nb::arg("rhs"), nb::arg("result"), nb::arg("profile") = nb::none());
 }
