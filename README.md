@@ -10,7 +10,7 @@ models with units and limits, a GEMSEO discipline wrapper.
 ```bash
 pixi install
 pixi run install-neofoam   # clones NeoFOAM simplify-mp/9-precice-fsi into ext/NeoFOAM-simplify-mp, builds it into build/neofoam-simplify-mp
-pixi run test              # 117 tests
+pixi run test              # 138 tests
 pixi run cold-plate        # examples/cold_plate_solid, every step under a 6 GB memory cap
 ```
 
@@ -18,7 +18,8 @@ pixi run cold-plate        # examples/cold_plate_solid, every step under a 6 GB 
 
 | Module | Contents |
 |---|---|
-| `io` | `Io`/`Var` (as `neofoam_mdao.io`: default, limits, unit, description; `design_space`), `Material` (6061-T6 default), thermal BCs `fixedTemperature`/`heatFlux`/`convection`/`coupledConduction`, mechanical BCs `fixed`/`displacement`/`fixedComponents`/`traction`/`pressure`/`coupledForce`, meshes `interval`/`rectangle`/`box`/`gmsh`, `SolidCase`, `SolidResult` |
+| `io` | `Io`/`Var` (as `neofoam_mdao.io`: default, limits, unit, description; `design_space`), `Material` (6061-T6 default), thermal BCs `fixedTemperature`/`heatFlux` (over time by `factor`, with convection by `h`)/`convection`/`coupledConduction`, mechanical BCs `fixed`/`displacement`/`fixedComponents`/`traction`/`pressure`/`coupledForce`, meshes `interval`/`rectangle`/`box`/`gmsh`, `SolidCase`, `SolidResult` |
+| `time_steps` | `timeSteps` of `system/controlDict.yaml`: phases with their own time step that repeat until `endTime`, for loads that come again and again |
 | `mesh` | `SolidMesh` (dolfinx mesh + named patches), generated meshes, gmsh `.msh` (physical groups = patches), `step_to_msh` (STEP from FreeCAD via gmsh/OCC) |
 | `solid` | `SolidRegion`: `ThermalProblem` (Lagrange P_k, backward Euler or steady), `MechanicalProblem` (vector P_k; 3D, plane strain/stress; quasi-static or generalized-alpha dynamics; LU or CG+GAMG with rigid body near-null space), `von_mises()`, coupling views `ThermalInterface`/`MechanicalInterface`, `ResultWriter` (VTX) |
 | `mapping` | `NearestNeighbour` (the stack's mapping), `Projection` (lumped L2 projection of face data onto P1 patch nodes, conservative), `conservative_forces`, `SurfaceMesh` |
@@ -89,6 +90,9 @@ oversubscribed the cores in coupled runs: 2 min 21 s vs 44 s).
 | 1D slab, fixed temperatures; 2D slab, heat flux + convection | linear profile, `T_w = T_inf + q/h` | < 1e-8 K (exact for P1) |
 | volumetric source | parabola, `T_max = Q L^2/8k` | < 1e-8 K (P2) |
 | transient sine mode | `exp(-t/tau)` | 3.1e-4 relative |
+| slab under a constant flux | Carslaw and Jaeger, series | < 2e-3 relative |
+| flux falling to zero and repeating, steps 0.25 s / 4 s | heat put in per stop | 1e-6 relative, on 1 and 4 processes |
+| heated slab held sideways, stress at the surface (`solidSurface`) | `-E alpha (T - T_ref) / (1 - nu)` | 1.3 MPa of 270 MPa, falls with the square of the cell size |
 | free thermal expansion (3D) | `u = alpha dT x`, sigma = 0 | 1e-12 m, vm < 1e-6 E alpha dT |
 | axially restrained bar (3D; 2D plane stress/strain) | `sigma = -E alpha dT` (`/(1-nu)` plane strain) | 1e-9 relative |
 | cantilever, tip load (3D Q2 hex) | Euler-Bernoulli `PL^3/3EI` | -0.37 % |

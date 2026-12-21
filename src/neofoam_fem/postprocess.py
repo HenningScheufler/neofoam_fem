@@ -25,6 +25,9 @@ Cell values are the exact means of ``T`` and the displacement ``D`` over the cel
 facet values those of the adjacent cell, the traction ``sigma . n`` with the facet's outward
 normal. The reaction is exact: the residual ``a(u, v) - L(v)`` summed over the patch's dofs.
 
+``solidSurface`` takes the values on the patch itself: use it where they change steeply towards
+the surface, such as the thermal stress of a heated face.
+
 On several processes every one gets the data of all, so each node sees the whole solid; only the
 first process writes the tables.
 
@@ -47,7 +50,14 @@ from neofoam.postprocess.node import (
     Source,
 )
 
-__all__ = ["SolidContact", "SolidField", "SolidObjective", "SolidPatch", "SolidReaction"]
+__all__ = [
+    "SolidContact",
+    "SolidField",
+    "SolidObjective",
+    "SolidPatch",
+    "SolidReaction",
+    "SolidSurface",
+]
 
 #: The cell fields a solid table can read.
 CellField = Literal["T", "D", "von_mises"]
@@ -201,18 +211,24 @@ class SolidField(Source):
         return InternalDataSet(name=self.field, field=values, mask=mask, geometry=_cells(region))
 
 
+def _own_facets(region: Any, patch: str) -> tuple[np.ndarray, np.ndarray]:
+    """The patch's facets on this process's cells, and these cells."""
+    topology = region.mesh.mesh.topology
+    facets = region.mesh.facets(patch)
+    topology.create_connectivity(topology.dim - 1, topology.dim)
+    f2c = topology.connectivity(topology.dim - 1, topology.dim)
+    cells = np.array([f2c.links(f)[0] for f in facets], dtype=np.int32)
+    own = cells < topology.index_map(topology.dim).size_local
+    return facets[own], cells[own]
+
+
 def _patch_facets(region: Any, patch: str) -> tuple[np.ndarray, np.ndarray, SolidFacets]:
     """The patch's facets on this process's cells, these cells and the facets' geometry."""
     from dolfinx import mesh as dmesh
 
     msh = region.mesh.mesh
     tdim = msh.topology.dim
-    facets = region.mesh.facets(patch)
-    msh.topology.create_connectivity(tdim - 1, tdim)
-    f2c = msh.topology.connectivity(tdim - 1, tdim)
-    cells = np.array([f2c.links(f)[0] for f in facets], dtype=np.int32)
-    own = cells < msh.topology.index_map(tdim).size_local
-    facets, cells = facets[own], cells[own]
+    facets, cells = _own_facets(region, patch)
     vertices = dmesh.entities_to_geometry(msh, tdim - 1, facets, False)
     if vertices.shape[1] in (4, 9):  # quadrilateral, tensor ordering: area from the diagonals
         points = msh.geometry.x[vertices[:, :4]]
@@ -227,6 +243,13 @@ def _patch_facets(region: Any, patch: str) -> tuple[np.ndarray, np.ndarray, Soli
     flip = np.einsum("fd,fd->f", normals, centres - inside) < 0
     normals[flip] *= -1
     return facets, cells, SolidFacets(centres, areas, normals)
+
+
+def _patch_data(region: Any, name: str, values: np.ndarray, facets: SolidFacets) -> PatchDataSet:
+    """The values and facets of every process."""
+    parts = (facets._centres, facets._areas, facets._normals)
+    geometry = SolidFacets(*(_of_all(region, part) for part in parts))
+    return PatchDataSet(name=name, field=_of_all(region, values), geometry=geometry)
 
 
 @Source.register
@@ -248,7 +271,7 @@ class SolidPatch(Source):
         _, cells, geometry = _patch_facets(region, self.patch)
         if self.field != "traction":
             values = _cell_values(region, self.field)[cells]
-            return self._data_set(region, values, geometry)
+            return _patch_data(region, f"{self.field}_{self.patch}", values, geometry)
         if region.mechanical is None:
             raise ValueError("postProcess: the traction needs the mechanical problem")
         msh = region.mesh.mesh
@@ -261,13 +284,78 @@ class SolidPatch(Source):
         stress = sigma.x.array.reshape(-1, 3, 3)[cells]
         normals = np.pad(geometry._normals[:, :gdim], ((0, 0), (0, 3 - gdim)))
         traction = np.einsum("fij,fj->fi", stress, normals)
-        return self._data_set(region, traction, geometry)
+        return _patch_data(region, f"traction_{self.patch}", traction, geometry)
 
-    def _data_set(self, region: Any, values: np.ndarray, facets: SolidFacets) -> PatchDataSet:
-        parts = (facets._centres, facets._areas, facets._normals)
-        geometry = SolidFacets(*(_of_all(region, part) for part in parts))
-        values = _of_all(region, values)
-        return PatchDataSet(name=f"{self.field}_{self.patch}", field=values, geometry=geometry)
+
+def _surface_points(region: Any, patch: str) -> tuple[Any, np.ndarray, SolidFacets]:
+    """The integration points on a patch: in the reference facet, the (cell, local facet) pairs
+    that have them and their places, areas and normals, facet by facet."""
+    import basix
+    import ufl
+    from dolfinx import fem
+    from ufl.geometry import FacetJacobianDeterminant
+
+    msh = region.mesh.mesh
+    tdim = msh.topology.dim
+    facets, cells = _own_facets(region, patch)
+    msh.topology.create_connectivity(tdim, tdim - 1)
+    c2f = msh.topology.connectivity(tdim, tdim - 1)
+    local = [int(np.flatnonzero(c2f.links(c) == f)[0]) for c, f in zip(cells, facets)]
+    entities = np.array([cells, local], dtype=np.int32).T.reshape(-1, 2)
+    facet = basix.cell.subentity_types(msh.basix_cell())[tdim - 1][0]
+    points, weights = basix.make_quadrature(facet, 4)
+    place = [ufl.SpatialCoordinate(msh), ufl.FacetNormal(msh), FacetJacobianDeterminant(msh)]
+    x, normals, scale = (fem.Expression(e, points).eval(msh, entities) for e in place)
+    areas = np.abs(scale.reshape(len(entities), len(weights))) * weights
+    return points, entities, SolidFacets(_rows3(x), areas.ravel(), _rows3(normals))
+
+
+def _rows3(values: np.ndarray) -> np.ndarray:
+    """Vectors as rows of three components, zeros added."""
+    rows = values.reshape(-1, values.shape[-1])
+    return np.pad(rows, ((0, 0), (0, 3 - rows.shape[1])))
+
+
+@Source.register
+class SolidSurface(Source):
+    """A field on a patch itself, at the integration points of its facets: the temperature ``T``,
+    the displacement ``D``, the von Mises stress or the largest principal stress
+    (``principal_max``, positive in tension)::
+
+    {type: solidSurface, field: von_mises, patch: pads} | max
+
+    ``surfIntegrate`` is exact up to degree 4. The points lie inside the facets, so ``max`` is
+    slightly below a peak at an edge of the patch."""
+
+    type: Literal["solidSurface"] = "solidSurface"
+    field: Literal["T", "D", "von_mises", "principal_max"]
+    patch: str
+
+    def resolve(self, ctx: Context) -> PatchDataSet:
+        from dolfinx import fem
+
+        region = _region(ctx)
+        if (region.thermal if self.field == "T" else region.mechanical) is None:
+            raise ValueError(f"postProcess: the case has no {self.field!r}")
+        points, entities, geometry = _surface_points(region, self.patch)
+        if self.field == "T":
+            source = region.thermal.T
+        elif self.field == "D":
+            source = region.mechanical.u
+        else:
+            source = region.mechanical.stress()
+        values = fem.Expression(source, points).eval(region.mesh.mesh, entities)
+        if self.field == "T":
+            values = values.ravel()
+        elif self.field == "D":
+            values = _rows3(values)
+        else:
+            principal = np.linalg.eigvalsh(values.reshape(-1, 3, 3))  # ascending
+            values = principal[:, 2]
+            if self.field == "von_mises":
+                differences = principal - np.roll(principal, 1, axis=1)
+                values = np.sqrt(0.5 * (differences**2).sum(axis=1))
+        return _patch_data(region, f"{self.field}_{self.patch}", values, geometry)
 
 
 @Source.register

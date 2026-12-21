@@ -12,7 +12,8 @@ iteration (it re-solves from the same old state, so it may repeat), and the coup
 Thermal problem (``T`` Lagrange of ``degree``; backward Euler or steady)::
 
     rho cp (T - T_old)/dt - div(k grad T) = Q
-    fixedTemperature: T = T_w;  heatFlux: k dT/dn = q;  convection: k dT/dn = h (T_inf - T)
+    fixedTemperature: T = T_w;  convection: k dT/dn = h (T_inf - T)
+    heatFlux: k dT/dn = q(t) + h (T_inf - T)
     coupledConduction: k dT/dn = h_p (T_sink_p - T)       (per-vertex h_p, T_sink_p)
 
 Mechanical problem (``u`` vector Lagrange of ``degree``; small strain)::
@@ -27,6 +28,7 @@ Units are SI, temperatures in kelvin. Heat fluxes are positive into the solid.
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 from typing import Any, Optional
 
@@ -34,7 +36,7 @@ import numpy as np
 import ufl
 from dolfinx import fem
 from dolfinx import mesh as dmesh
-from dolfinx.fem.petsc import LinearProblem
+from dolfinx.fem.petsc import LinearProblem, apply_lifting, assemble_vector, assign, set_bc
 from mpi4py import MPI
 
 from neofoam_fem.density import CellDensity
@@ -84,6 +86,31 @@ _AMG_DENSITY = _AMG | {
     "mg_levels_pc_type": "sor",
 }
 _COUNTER = iter(range(1_000_000))
+
+
+class _StepProblem(LinearProblem):
+    """A linear problem solved step after step. The matrix and its factorisation (or
+    preconditioner) are kept as long as ``key``, all that the matrix depends on, stays the same;
+    round-off in the time step does not count. ``None`` assembles every time."""
+
+    _key: Optional[float] = None
+
+    def solve(self, key: Optional[float] = None) -> Any:
+        if key is None or self._key is None or not math.isclose(key, self._key, rel_tol=1e-9):
+            self._key = key
+            return super().solve()
+        from petsc4py import PETSc
+
+        with self.b.localForm() as b:
+            b.set(0.0)
+        assemble_vector(self.b, self.L)
+        apply_lifting(self.b, [self.a], bcs=[self.bcs])
+        self.b.ghostUpdate(addv=PETSc.InsertMode.ADD, mode=PETSc.ScatterMode.REVERSE)
+        set_bc(self.b, self.bcs)
+        self.solver.solve(self.b, self.x)
+        self.x.ghostUpdate(addv=PETSc.InsertMode.INSERT, mode=PETSc.ScatterMode.FORWARD)
+        assign(self.x, self.u)
+        return self.u
 
 
 def _rigid_body_modes(V: fem.FunctionSpace) -> Any:
@@ -249,6 +276,7 @@ class ThermalProblem:
         L = fem.Constant(msh, settings.source) * v * dx + rho_cp / self._dt * self.T_old * v * dx
         bcs = []
         self._flux_forms: dict[str, Any] = {}
+        self._flux_over_time: list[tuple[fem.Constant, HeatFlux]] = []
         for name, bc in settings.patches.items():
             tag = region.mesh.tag(name)
             facets = region.mesh.facets(name)
@@ -259,8 +287,13 @@ class ThermalProblem:
                 self._flux_forms[name] = k * ufl.dot(ufl.grad(self.T), n) * ds(tag)
             elif isinstance(bc, HeatFlux):
                 q = fem.Constant(msh, bc.q)
-                L += q * v * ds(tag)
-                self._flux_forms[name] = q * ds(tag)
+                if bc.factor is not None:
+                    self._flux_over_time.append((q, bc))
+                h, T_inf = fem.Constant(msh, bc.h), fem.Constant(msh, bc.T_inf)
+                if bc.h > 0.0:
+                    a += h * T * v * ds(tag)
+                L += (q + h * T_inf) * v * ds(tag)
+                self._flux_forms[name] = (q + h * (T_inf - self.T)) * ds(tag)
             elif isinstance(bc, Convection):
                 h, T_inf = fem.Constant(msh, bc.h), fem.Constant(msh, bc.T_inf)
                 a += h * T * v * ds(tag)
@@ -273,7 +306,7 @@ class ThermalProblem:
                 a += self.coupled_h * T * v * ds(tag)
                 L += self.coupled_h * self.coupled_T_sink * v * ds(tag)
                 self._flux_forms[name] = self.coupled_h * (self.coupled_T_sink - self.T) * ds(tag)
-        self._problem = LinearProblem(
+        self._problem = _StepProblem(
             a,
             L,
             bcs=bcs,
@@ -288,13 +321,22 @@ class ThermalProblem:
         self.T_old.x.array[:] = self.T.x.array
 
     def solve(self, dt: Optional[float] = None) -> None:
-        """One backward-Euler step of ``dt`` past the old time (steady: ``dt`` unused)."""
-        self._dt.value = dt if dt is not None else self.settings.dt
-        self._problem.solve()
+        """One backward-Euler step of ``dt`` past the old time, to the region's ``time``
+        (steady: ``dt`` unused)."""
+        dt = dt if dt is not None else self.settings.dt
+        self._dt.value = dt
+        time = self.region.time
+        for q, bc in self._flux_over_time:
+            assert bc.factor is not None
+            q.value = bc.q * bc.factor.mean(time - dt, time)
+        # the partner of a coupled patch changes the matrix too
+        coupled = any(isinstance(bc, CoupledConduction) for bc in self.settings.patches.values())
+        self._problem.solve(None if coupled else dt)
         self.T.x.scatter_forward()
 
     def heat_flow(self, patch: str) -> float:
-        """Heat flow into the solid through ``patch`` [W] (0 for an adiabatic patch)."""
+        """Heat flow into the solid through ``patch`` [W] (0 for an adiabatic patch), in a
+        transient run its mean over the last step."""
         form = self._flux_forms.get(patch)
         if form is None:
             return 0.0
@@ -485,7 +527,7 @@ class MechanicalProblem:
         self._interfaces: dict[str, MechanicalInterface] = {}
         self._von_mises: Optional[fem.Function] = None
         self._contact: Optional[Any] = None
-        self._problem: Optional[LinearProblem] = None
+        self._problem: Optional[_StepProblem] = None
         if settings.contact:  # the contact solver assembles and solves on its own
             if settings.contact[0].method == "nitsche":
                 from neofoam_fem.contact_nitsche import NitscheContactSolver
@@ -505,7 +547,7 @@ class MechanicalProblem:
                 self._contact = ContactSolver(self, settings.contact, settings.contact_iterations)
             return
         amg = _AMG if settings.density is None else _AMG_DENSITY
-        self._problem = LinearProblem(
+        self._problem = _StepProblem(
             a,
             L,
             bcs=bcs,
@@ -598,10 +640,12 @@ class MechanicalProblem:
         if self._contact is not None:
             self.contact_result = self._contact.solve()
             return
+        step = 1.0  # the static stiffness does not depend on it
         if self.settings.dynamic:
-            self._dt.value = dt if dt is not None else self.settings.dt
+            step = dt if dt is not None else self.settings.dt
+            self._dt.value = step
         assert self._problem is not None
-        self._problem.solve()
+        self._problem.solve(step)
         self.u.x.scatter_forward()
         if self.settings.dynamic:
             self._update_kinematics()
@@ -717,6 +761,7 @@ class SolidRegion:
         self.dx = ufl.Measure("dx", domain=msh)
         self.thermal = ThermalProblem(self) if case.thermal else None
         self.mechanical = MechanicalProblem(self) if case.mechanical else None
+        #: the time at the end of the step that :meth:`solve` solves, set by its caller
         self.time = 0.0
 
     def case_path(self, path: Path) -> Path:
