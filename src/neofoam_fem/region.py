@@ -114,6 +114,11 @@ def case_file(case_dir: Path, region: Optional[str]) -> Path:
 
 def load_case(case_dir: Path = Path("."), region: Optional[str] = None) -> SolidCase:
     """The region's :class:`SolidCase` from ``constant/<region>/solid.yaml``."""
+    from neofoam_fem.case_config import load_split_case
+
+    config_region = "" if region in (None, "region0") else region
+    if (case_dir / "system" / config_region / "numerics.yaml").is_file():
+        return load_split_case(case_dir, region)
     path = case_file(case_dir, region)
     if not path.is_file():
         raise FileNotFoundError(f"fenicsxSolid needs {path}")

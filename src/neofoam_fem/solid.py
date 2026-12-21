@@ -142,10 +142,7 @@ def _rigid_body_modes(V: fem.FunctionSpace) -> Any:
     return PETSc.NullSpace().create(vectors=petsc_vecs, comm=V.mesh.comm)
 
 
-# generalized-alpha parameters of NeoFOAM's linearElasticity (preCICE's solid-fenics)
-ALPHA_M, ALPHA_F = 0.2, 0.4
-GAMMA = 0.5 + ALPHA_F - ALPHA_M
-BETA = (GAMMA + 0.5) ** 2 / 4
+
 
 
 def _allreduce(value: float, op: Any, comm: MPI.Comm) -> float:
@@ -257,7 +254,7 @@ class ThermalProblem:
         msh = region.mesh.mesh
         mat = region.case.material
         self.k = mat.k
-        self.V = fem.functionspace(msh, ("Lagrange", settings.degree))
+        self.V = fem.functionspace(msh, (settings.family, settings.degree))
         self.T = fem.Function(self.V, name="T")
         self.T.x.array[:] = settings.T_init
         self.T_old = fem.Function(self.V, name="T_old")
@@ -312,7 +309,7 @@ class ThermalProblem:
             bcs=bcs,
             u=self.T,
             petsc_options_prefix=f"nfm_thermal_{next(_COUNTER)}_",
-            petsc_options=_LU,
+            petsc_options=_LU | settings.petsc_options,
         )
         self._interfaces: dict[str, ThermalInterface] = {}
 
@@ -469,8 +466,12 @@ class MechanicalProblem:
         self._lam, self._mu, self._beta, self._plane_stress = lam, mu, beta, plane_stress
         self.E_max = max([mat.E, *(m.E for m in region.case.materials.values())])
 
-        self.V = fem.functionspace(msh, ("Lagrange", settings.degree, (gdim,)))
+        self.V = fem.functionspace(msh, (settings.family, settings.degree, (gdim,)))
         self.u = fem.Function(self.V, name="u")
+        initial = np.asarray(settings.initial_displacement[:gdim], dtype=self.u.x.array.dtype)
+        if len(initial) != gdim:
+            raise ValueError(f"initial displacement needs at least {gdim} components")
+        self.u.x.array.reshape(-1, gdim)[:] = initial
         self.coupled_traction = fem.Function(self.V, name="traction_partner")
         thermal = region.thermal
         if thermal is not None and settings.thermal_strain:
@@ -546,14 +547,18 @@ class MechanicalProblem:
 
                 self._contact = ContactSolver(self, settings.contact, settings.contact_iterations)
             return
-        amg = _AMG if settings.density is None else _AMG_DENSITY
+        options = (_AMG if iterative else _LU) | settings.petsc_options
+        if iterative and settings.density is not None:
+            options = options | (_AMG_DENSITY if not settings.petsc_options else {
+                key: value for key, value in _AMG_DENSITY.items() if _AMG.get(key) != value
+            }) | settings.density_petsc_options
         self._problem = _StepProblem(
             a,
             L,
             bcs=bcs,
             u=self.u,
             petsc_options_prefix=f"nfm_mechanical_{next(_COUNTER)}_",
-            petsc_options=amg if iterative else _LU,
+            petsc_options=options,
         )
         if iterative:
             self._problem.A.setNearNullSpace(_rigid_body_modes(self.V))
@@ -611,11 +616,13 @@ class MechanicalProblem:
         self.velocity = fem.Function(self.V, name="v")
         self.acceleration = fem.Function(self.V, name="a")
         dt = self._dt
-        c0 = 1 / (BETA * dt**2)
-        a_new = c0 * (u - self.u_old - dt * self.v_old) - (1 - 2 * BETA) / (2 * BETA) * self.a_old
-        inertia = rho * ufl.dot((1 - ALPHA_M) * a_new + ALPHA_M * self.a_old, v) * dx
+        alpha_m, alpha_f = self.settings.alpha_m, self.settings.alpha_f
+        beta = (1 + alpha_f - alpha_m) ** 2 / 4
+        c0 = 1 / (beta * dt**2)
+        a_new = c0 * (u - self.u_old - dt * self.v_old) - (1 - 2 * beta) / (2 * beta) * self.a_old
+        inertia = rho * ufl.dot((1 - alpha_m) * a_new + alpha_m * self.a_old, v) * dx
         stiffness = (
-            ufl.inner((1 - ALPHA_F) * self.sigma(u) + ALPHA_F * self.sigma(self.u_old), self.eps(v))
+            ufl.inner((1 - alpha_f) * self.sigma(u) + alpha_f * self.sigma(self.u_old), self.eps(v))
             * dx
         )
         form = inertia + stiffness - loads
@@ -624,9 +631,11 @@ class MechanicalProblem:
     def _update_kinematics(self) -> None:
         dt = float(self._dt.value)
         u, u0, v0, a0 = (f.x.array for f in (self.u, self.u_old, self.v_old, self.a_old))
-        a1 = (u - u0 - dt * v0) / (BETA * dt**2) - (1 - 2 * BETA) / (2 * BETA) * a0
+        gamma = 0.5 + self.settings.alpha_f - self.settings.alpha_m
+        beta = (gamma + 0.5) ** 2 / 4
+        a1 = (u - u0 - dt * v0) / (beta * dt**2) - (1 - 2 * beta) / (2 * beta) * a0
         self.acceleration.x.array[:] = a1
-        self.velocity.x.array[:] = v0 + dt * ((1 - GAMMA) * a0 + GAMMA * a1)
+        self.velocity.x.array[:] = v0 + dt * ((1 - gamma) * a0 + gamma * a1)
 
     # stepping ---------------------------------------------------------------------------------
 
@@ -784,7 +793,7 @@ class SolidRegion:
         if self.mechanical:
             self.mechanical.solve(dt)
 
-    def run(self, writer: Optional["ResultWriter"] = None) -> SolidResult:
+    def run(self, writer: Optional["ResultWriter"] = None, *, time_control=None) -> SolidResult:
         """Solve standalone: steady, or the transient/dynamic run to ``end_time``."""
         thermal = self.case.thermal
         mechanical = self.case.mechanical
@@ -799,11 +808,20 @@ class SolidRegion:
         settings = thermal if thermal is not None and thermal.transient else mechanical
         assert settings is not None
         dt, end = settings.dt, settings.end_time
-        steps = max(1, int(round(end / dt)))
-        for _ in range(steps):
+        if time_control is None:
+            start, end, phases = 0.0, max(1, int(round(end / dt))) * dt, []
+        else:
+            start, end, dt, phases = time_control
+            if dt <= 0 or end <= start:
+                raise ValueError("time control requires positive deltaT and endTime > startTime")
+        from neofoam_fem.time_steps import next_step
+
+        self.time = start
+        while self.time < end - 1e-10 * dt:
+            step = next_step(phases, self.time - start, end - start) if phases else min(dt, end - self.time)
             self.start_step()
-            self.time += dt
-            self.solve(dt)
+            self.time += step
+            self.solve(step)
             if writer:
                 writer.write(self.time)
         return self.result()
