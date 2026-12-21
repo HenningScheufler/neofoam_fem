@@ -254,10 +254,17 @@ class Displacement(Io):
 
 
 class FixedComponents(Io):
-    """Some displacement components held at zero (symmetry plane, roller)."""
+    """Prescribed Cartesian displacements in component order, zero by default."""
 
     type: Literal["fixedComponents"] = "fixedComponents"
     components: tuple[Literal["x", "y", "z"], ...] = ("x",)
+    values: tuple[float, ...] = ()
+
+    @model_validator(mode="after")
+    def check_values(self):
+        if self.values and len(self.values) != len(self.components):
+            raise ValueError("Expected one value per component")
+        return self
 
 
 class Traction(Io):
@@ -355,6 +362,9 @@ class ThermalSettings(Io):
     end_time: float = Var(1.0, 0.0, 1e9, "s", "end time of a standalone transient run")
     dt: float = Var(1.0, 1e-9, 1e9, "s", "time step of a standalone transient run")
     degree: int = Field(1, ge=1, le=3)
+
+    family: Literal["Lagrange"] = "Lagrange"
+    petsc_options: dict[str, str | int | float | bool] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def _check_transient(self) -> "ThermalSettings":
@@ -457,6 +467,13 @@ class MechanicalSettings(Io):
     contact_iterations: int = Field(50, ge=1, le=1000)
     #: a density per cell, for topology optimisation
     density: Optional[Density] = None
+
+    family: Literal["Lagrange"] = "Lagrange"
+    petsc_options: dict[str, str | int | float | bool] = Field(default_factory=dict)
+    density_petsc_options: dict[str, str | int | float | bool] = Field(default_factory=dict)
+    initial_displacement: tuple[float, ...] = (0.0, 0.0, 0.0)
+    alpha_m: float = Field(0.2, ge=0, lt=1)
+    alpha_f: float = Field(0.4, ge=0, lt=1)
 
     @model_validator(mode="after")
     def _check_contact(self) -> "MechanicalSettings":

@@ -72,6 +72,7 @@ from neofoam_fem import adjoint as _adjoint  # noqa: F401  # registers the model
 from neofoam_fem import (
     postprocess as _postprocess,  # also registers the solid sources
 )
+from neofoam_fem.field_io import FieldIO
 from neofoam_fem.io import CoupledConduction, CoupledForce, SolidCase
 from neofoam_fem.models import solidFEMModel
 from neofoam_fem.refinement import RefinementConfig, refine_and_rerun  # registers the model
@@ -99,6 +100,7 @@ class ControlDictConfig(TimeControlConfig):
     (:mod:`neofoam_fem.time_steps`); ``deltaT`` is then not used."""
 
     timeSteps: list[TimePhase] = []
+    fieldIO: FieldIO | None = None
 
 
 @IOStrategy(YAML(f"constant/{CASE_FILE}"))
@@ -115,6 +117,11 @@ def case_file(case_dir: Path, region: Optional[str]) -> Path:
 
 def load_case(case_dir: Path = Path("."), region: Optional[str] = None) -> SolidCase:
     """The region's :class:`SolidCase` from ``constant/<region>/solid.yaml``."""
+    from neofoam_fem.case_config import load_split_case
+
+    config_region = "" if region in (None, "region0") else region
+    if (case_dir / "system" / config_region / "numerics.yaml").is_file():
+        return load_split_case(case_dir, region)
     path = case_file(case_dir, region)
     if not path.is_file():
         raise FileNotFoundError(f"solidFEM needs {path}")
@@ -363,7 +370,9 @@ def run(region: Optional[str] = None) -> Context:
     mesh_region = region or "region0"
 
     def solve() -> Context:
-        return solidFEM.instantiate(region=region, mesh_region=mesh_region).run()
+        ctx = solidFEM.instantiate(region=region, mesh_region=mesh_region).run()
+        ctx.models["solid"].close_output()
+        return ctx
 
     try:
         if refines(Path("."), mesh_region):

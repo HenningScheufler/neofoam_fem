@@ -27,12 +27,33 @@ def _solve(args: argparse.Namespace) -> None:
     from neofoam_fem.solid import ResultWriter, SolidRegion
 
     path = Path(args.case)
-    case = SolidCase.model_validate(yaml.safe_load(path.read_text()))
-    region = SolidRegion(case, case_dir=path.parent.resolve())
+    if path.is_dir():
+        from neofoam_fem.case_config import load_split_case, read_yaml
+        from neofoam_fem.time_steps import TimePhase
+
+        case = load_split_case(path)
+        control = read_yaml(path / "system/controlDict.yaml")
+        phases = [TimePhase.model_validate(phase) for phase in control.get("timeSteps", [])]
+        steps = (float(control.get("startTime", 0)), float(control["endTime"]),
+                 float(control["deltaT"]), phases)
+        root = path
+    else:
+        case = SolidCase.model_validate(yaml.safe_load(path.read_text()))
+        steps = None
+        root = path.parent
+    region = SolidRegion(case, case_dir=root.resolve())
     writer = ResultWriter(region, Path(args.out)) if args.out else None
-    result = region.run(writer)
-    if writer:
-        writer.close()
+    if path.is_dir() and not args.out:
+        from neofoam_fem.solid_model import make_writer, output_config
+
+        output = output_config(control, root)
+        if output:
+            writer = make_writer(region, output)
+    try:
+        result = region.run(writer, time_control=steps)
+    finally:
+        if writer:
+            writer.close()
     print(json.dumps(result.model_dump(), indent=2))
 
 
@@ -51,7 +72,7 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="neofoam-fem", description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
     solve = commands.add_parser("solve", help="solve a SolidCase YAML file")
-    solve.add_argument("case", help="the case YAML (a neofoam_fem.io.SolidCase)")
+    solve.add_argument("case", help="case directory or standalone SolidCase YAML")
     solve.add_argument("--out", help="directory for the ADIOS2/VTX results (T, u, von Mises)")
     commands.add_parser("schema", help="print the JSON schema of the solid case")
     commands.add_parser("region", help="run solidFEM with NeoFOAM's time loop", add_help=False)

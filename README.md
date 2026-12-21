@@ -135,3 +135,65 @@ with the plate as `solidFEM`: mean plate-top temperature 303.880 K, the tutorial
   nearest-neighbour (the conservative `Projection` is for one-way use).
 * von Mises maxima at rigid supports and sharp corners are singular (mesh dependent); the
   example reports a value away from the supports as well.
+
+## Split cases with external field values
+
+In a case directory, keep physics in `constant/solid.yaml`, discretization and
+solver options in `system/numerics.yaml`, and time and I/O in
+`system/controlDict.yaml`. For example, for a transient thermal rectangle use
+
+```yaml
+startTime: 0
+endTime: 2
+deltaT: 0.1
+fieldIO:
+  reader: {type: vtkhdf, file: 0/fieldData.vtkhdf}
+  writers:
+    results: {type: vtkhdf, file: results/solid.vtkhdf}
+```
+
+The corresponding `0/T.yaml` contains boundary configuration only.
+
+```yaml
+boundaryField:
+  xmin: {type: fixedValue}
+  xmax:
+    type: heatFlux
+    timeSeries: {file: flux.csv, timeColumn: time_s, valueColumn: flux_W_m2}
+  ymin: {type: convection}
+  ymax: {type: zeroGradient}
+```
+
+Run this Python code in the case directory to supply the values.
+
+```python
+from pathlib import Path
+from neofoam_fem.field_io import write_uniform
+
+write_uniform(Path("0/fieldData.vtkhdf"), {
+    "T/internalField": 300, "T/xmin/value": 310,
+    "T/ymin/h": 20, "T/ymin/T_inf": 295,
+})
+Path("flux.csv").write_text("time_s,flux_W_m2\n0,1000\n2,0\n")
+```
+
+The native VTK HDF reader and writer use a static unstructured grid with
+one carrier vertex. Its FieldData arrays each have one tuple and a URL-escaped
+logical name (slashes become `%2F`). Uniform values are independent of mesh
+and MPI partition. Spatial point/cell arrays and checkpoint restore are unsupported.
+CSV heat flux is absolute, linearly interpolated and averaged over each step.
+An optional `period` repeats the series. Without a series, heatFlux reads
+`T/<patch>/q`. Add `convection: true` to also read `h` and `T_inf`.
+
+For `0/D.yaml`, store `D/internalField` and fixedValue `D/<patch>/value`
+as vectors of mesh dimension. For fixedComponents, supply one value per
+listed component in order. Traction reads `traction` (vector) and pressure
+reads `pressure` (scalar). TractionFree needs no value. Mechanical symmetry
+constrains the specified Cartesian components to zero.
+
+Both `neofoam-fem solve DIR` and `neofoam-fem region -case DIR` accept this
+configuration. NeoN writes VTKHDF visualization results. For DOLFINx VTX
+set `results: {type: vtx, file: results/vtx}` where file names a directory.
+Omit writers within fieldIO to disable result output. Standalone `--out`
+overrides the configuration with VTX. Without fieldIO, legacy inline values
+and output defaults remain in effect.

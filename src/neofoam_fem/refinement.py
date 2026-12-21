@@ -47,7 +47,7 @@ from neofoam.io import YAML, BaseConfig, IOStrategy, region_file
 from pydantic import Field
 
 from neofoam_fem.io import Var
-from neofoam_fem.models import fenicsxSolidModel
+from neofoam_fem.models import solidFEMModel
 from neofoam_fem.solid_model import SolidModel
 
 __all__ = ["PeakStress", "RefinementConfig", "refine_and_rerun", "refinement"]
@@ -168,7 +168,7 @@ def _edges(corners: np.ndarray) -> np.ndarray:
     return np.linalg.norm(corners[:, a] - corners[:, b], axis=2).mean(axis=1)  # type: ignore[no-any-return]
 
 
-refinement = ModelSpec("refinement").register_with(fenicsxSolidModel)
+refinement = ModelSpec("refinement").register_with(solidFEMModel)
 refinement.labeled("Refinement where the stress peaks")
 refinement.config(RefinementConfig)
 

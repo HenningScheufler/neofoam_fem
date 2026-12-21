@@ -19,12 +19,17 @@ class SolidModel:
     """``models.solid``: the :class:`~neofoam_fem.solid.SolidRegion` and its output."""
 
     def __init__(self, case: SolidCase, case_dir: Path, region: Optional[str]) -> None:
+        from neofoam_fem.case_config import read_yaml
         from neofoam_fem.solid import SolidRegion  # dolfinx only here
 
         self.region = SolidRegion(case, case_dir=case_dir)
         #: the folder of the region's results
         self.results = case_dir / "results" / (region or "")
-        self._writer: Optional[_VtkHdfOutput] = None
+
+        path = case_dir / "system/controlDict.yaml"
+        control = read_yaml(path) if path.exists() else {}
+        self._output = output_config(control, case_dir, self.results / "solid.vtkhdf")
+        self._writer = None
 
     def start_step(self) -> None:
         self.region.start_step()
@@ -34,9 +39,16 @@ class SolidModel:
         self.region.solve(dt)
 
     def write(self, time: float) -> None:
+        if self._output is None:
+            return
         if self._writer is None:
-            self._writer = _VtkHdfOutput(self.region, self.results / "solid.vtkhdf")
+            self._writer = make_writer(self.region, self._output)
         self._writer.write(time)
+
+    def close_output(self) -> None:
+        if self._writer is not None:
+            self._writer.close()
+            self._writer = None
 
 
 class _VtkHdfOutput:
@@ -57,8 +69,8 @@ class _VtkHdfOutput:
         self._n_cells = msh.topology.index_map(msh.topology.dim).size_local
         cells = self._V.dofmap.list[: self._n_cells]
         n = cells.shape[1]
-        # VTK cell types: triangle 5, quad 9, tetra 10, hexahedron 12
-        types = {(2, 3): 5, (2, 4): 9, (3, 4): 10, (3, 8): 12}
+        # VTK cell types: line 3, triangle 5, quad 9, tetra 10, hexahedron 12
+        types = {(1, 2): 3, (2, 3): 5, (2, 4): 9, (3, 4): 10, (3, 8): 12}
         cell_type = types[(msh.topology.dim, n)]
         if not (msh.topology.dim == 3 and n == 4) and n in self._PERMUTATION:
             cells = cells[:, self._PERMUTATION[n]]
@@ -97,3 +109,26 @@ class _VtkHdfOutput:
             if mech.density is not None:
                 cell_data["density"] = mech.density.filtered.x.array[: self._n_cells].copy()
         self._file.write(time, point_data=point_data, cell_data=cell_data)
+
+    def close(self) -> None:
+        # NeoN closes the file after each step.
+        pass
+
+
+def output_config(control, root, default=None):
+    from neofoam_fem.field_io import FieldIO, Results
+
+    if "fieldIO" not in control:
+        return Results(type="vtkhdf", file=default) if default else None
+    results = FieldIO.model_validate(control["fieldIO"]).writers.results
+    if results:
+        return Results(type=results.type, file=root / results.file)
+    return None
+
+
+def make_writer(region, output):
+    from neofoam_fem.solid import ResultWriter
+
+    if output.type == "vtx":
+        return ResultWriter(region, output.file)
+    return _VtkHdfOutput(region, output.file)
