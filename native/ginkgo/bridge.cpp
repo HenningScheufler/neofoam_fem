@@ -24,7 +24,7 @@ class Solver
     double tolerance_;
 
 public:
-    Solver(const char* executor, int device, double tolerance, int max_iterations, bool jacobi)
+    Solver(const char* executor, int device, double tolerance, int max_iterations, const char* method, const char* pc, int coarse, int block)
         : tolerance_(tolerance)
     {
         const std::string_view name(executor);
@@ -40,14 +40,29 @@ public:
             throw std::runtime_error(std::string("Ginkgo executor or device unavailable: ") + executor);
         }
 
-        auto cg = gko::solver::Cg<double>::build().with_criteria(
-            gko::stop::Iteration::build().with_max_iters(max_iterations),
-            gko::stop::ResidualNorm<double>::build().with_reduction_factor(tolerance));
-        if (jacobi) {
-            cg.with_preconditioner(gko::preconditioner::Jacobi<double, gko::int32>::build()
-                                       .with_max_block_size(1u));
-        }
-        factory_ = cg.on(exec_);
+        const std::string_view preconditioner(pc);
+        auto build = [&](auto params) {
+            params.with_criteria(
+                gko::stop::Iteration::build().with_max_iters(max_iterations),
+                gko::stop::ResidualNorm<double>::build().with_reduction_factor(tolerance));
+            if (preconditioner == "jacobi") {
+                params.with_preconditioner(gko::preconditioner::Jacobi<double>::build()
+                                               .with_max_block_size(block));
+            } else if (preconditioner == "multigrid") {
+                params.with_preconditioner(gko::solver::Multigrid::build()
+                    .with_mg_level(gko::multigrid::Pgm<double>::build().with_deterministic(true))
+                    .with_min_coarse_rows(coarse)
+                    .with_criteria(gko::stop::Iteration::build().with_max_iters(1u)));
+            } else if (preconditioner != "none") {
+                throw std::invalid_argument("Unsupported Ginkgo preconditioner");
+            }
+            factory_ = params.on(exec_);
+        };
+        const std::string_view solver(method);
+        if (solver == "cg") build(gko::solver::Cg<double>::build());
+        else if (solver == "gmres") build(gko::solver::Gmres<double>::build().with_krylov_dim(30u));
+        else if (solver == "bicgstab") build(gko::solver::Bicgstab<double>::build());
+        else throw std::invalid_argument("Unsupported Ginkgo solver");
     }
 
     void solve(Vector<const gko::int32> rows, Vector<const gko::int32> cols,
@@ -72,14 +87,17 @@ public:
 
         const auto host = exec_->get_master();
         const gko::dim<2> vector_size{n, 1};
-        auto matrix = gko::share(Csr::create(
+        // The ndarray arguments own the buffers until this synchronous solve returns.
+        auto matrix = gko::share(Csr::create_const(
             exec_, gko::dim<2>{n, n},
-            gko::array<double>(host, values.data(), values.data() + values.size()),
-            gko::array<gko::int32>(host, cols.data(), cols.data() + cols.size()),
-            gko::array<gko::int32>(host, rows.data(), rows.data() + rows.size())));
-        auto b = Dense::create(exec_, vector_size,
-                               gko::array<double>(host, rhs.data(), rhs.data() + n), 1);
-        auto x = Dense::create(exec_, vector_size);
+            gko::make_const_array_view(host, values.size(), values.data()),
+            gko::make_const_array_view(host, cols.size(), cols.data()),
+            gko::make_const_array_view(host, rows.size(), rows.data())));
+        auto b = Dense::create_const(exec_, vector_size,
+                                     gko::make_const_array_view(host, n, rhs.data()), 1);
+        auto x = host == exec_
+            ? Dense::create(exec_, vector_size, gko::make_array_view(host, n, result.data()), 1)
+            : Dense::create(exec_, vector_size);
         x->fill(0.0);
         auto norm = Dense::create(host, gko::dim<2>{1, 1});
         b->compute_norm2(norm.get());
@@ -89,23 +107,24 @@ public:
         }
         if (rhs_norm != 0.0) {
             factory_->generate(matrix)->apply(b.get(), x.get());
-            auto residual = gko::clone(b);
+            auto residual = Dense::create(exec_, vector_size);
+            residual->copy_from(b.get());
             auto minus_one = gko::initialize<Dense>({-1.0}, exec_);
             auto one = gko::initialize<Dense>({1.0}, exec_);
             matrix->apply(minus_one.get(), x.get(), one.get(), residual.get());
             residual->compute_norm2(norm.get());
             if (!std::isfinite(norm->at(0, 0))
                 || norm->at(0, 0) > tolerance_ * rhs_norm) {
-                throw std::runtime_error("Ginkgo CG did not reach the requested FEM residual tolerance");
+                throw std::runtime_error("Ginkgo solver did not reach the requested FEM residual tolerance");
             }
         }
-        host->copy_from(exec_.get(), n, x->get_const_values(), result.data());
+        if (host != exec_) host->copy_from(exec_.get(), n, x->get_const_values(), result.data());
     }
 };
 
 NB_MODULE(_neofoam_fem_ginkgo, m)
 {
     nb::class_<Solver>(m, "Solver")
-        .def(nb::init<const char*, int, double, int, bool>())
+        .def(nb::init<const char*, int, double, int, const char*, const char*, int, int>())
         .def("solve", &Solver::solve);
 }

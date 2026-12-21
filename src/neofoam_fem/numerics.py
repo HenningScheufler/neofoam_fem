@@ -4,25 +4,73 @@ from pathlib import Path
 from typing import Literal, Optional
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
-class LinearSolverSettings(BaseModel):
+class IterationControls(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    backend: Literal["petsc", "ginkgo"] = "petsc"
-    executor: Literal["reference", "omp", "cuda", "hip"] = "reference"
-    device_id: int = Field(0, ge=0, le=2**31 - 1)
     rtol: float = Field(1e-10, gt=0, lt=1)
     max_iterations: int = Field(2000, gt=0, le=2**31 - 1)
-    preconditioner: Literal["jacobi", "none"] = "jacobi"
+
+
+class PetscSettings(IterationControls):
+    backend: Literal["petsc"] = "petsc"
+    solver: Literal["cg", "gmres", "bcgs", "lu"] | None = None
+    preconditioner: Literal["jacobi", "none", "gamg"] | None = None
+
+    @model_validator(mode="after")
+    def check_lu(self):
+        if self.solver == "lu" and self.preconditioner:
+            raise ValueError("LU does not accept an iterative preconditioner")
+        return self
+
+    def options(self, fallback: dict) -> dict:
+        if self.solver == "lu":
+            return dict(ksp_type="preonly", pc_type="lu", pc_factor_mat_solver_type="mumps")
+        if not self.solver and not self.preconditioner and fallback["pc_type"] == "lu":
+            return fallback
+        if not self.solver and not self.preconditioner:
+            return {**fallback, "ksp_rtol": self.rtol, "ksp_max_it": self.max_iterations}
+        pc = self.preconditioner or "gamg"
+        return {
+            **(fallback if pc == "gamg" and fallback["pc_type"] == pc else {}),
+            "ksp_type": self.solver or "cg",
+            "ksp_norm_type": "unpreconditioned",
+            "ksp_pc_side": "right" if self.solver in ("gmres", "bcgs") else "left",
+            "pc_type": pc,
+            "ksp_rtol": self.rtol,
+            "ksp_max_it": self.max_iterations,
+            "ksp_error_if_not_converged": True,
+        }
+
+
+class Jacobi(BaseModel, extra="forbid"):
+    type: Literal["Jacobi"]
+    max_block_size: int = Field(1, ge=1, le=32)
+
+
+class Multigrid(BaseModel, extra="forbid"):
+    type: Literal["Multigrid"]
+    nCellsInCoarsestLevel: int = Field(64, ge=1, le=2**31 - 1)
+
+
+class GinkgoSettings(IterationControls):
+    backend: Literal["ginkgo"]
+    executor: Literal["reference", "omp", "cuda", "hip"] = "reference"
+    device_id: int = Field(0, ge=0, le=2**31 - 1)
+    solver: Literal["cg", "gmres", "bicgstab"] = "cg"
+    preconditioner: Literal["jacobi", "none", "multigrid"] | Jacobi | Multigrid = "jacobi"
+
+
+LinearSolverSettings = PetscSettings | GinkgoSettings
 
 
 class FemNumerics(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    thermal: LinearSolverSettings = Field(default_factory=LinearSolverSettings)
-    mechanical: LinearSolverSettings = Field(default_factory=LinearSolverSettings)
+    thermal: LinearSolverSettings = Field(default_factory=PetscSettings)
+    mechanical: LinearSolverSettings = Field(default_factory=PetscSettings)
 
     @classmethod
     def load(cls, case_dir: Optional[Path]) -> "FemNumerics":

@@ -3,11 +3,11 @@
 import numpy as np
 from petsc4py import PETSc
 
-from neofoam_fem.numerics import LinearSolverSettings
+from neofoam_fem.numerics import GinkgoSettings, Jacobi, Multigrid
 
 
 class GinkgoPC:
-    def __init__(self, settings: LinearSolverSettings, comm) -> None:
+    def __init__(self, settings: GinkgoSettings, comm) -> None:
         if comm.size != 1:
             raise ValueError("The FEM Ginkgo backend requires a single-rank mesh communicator")
         if np.dtype(PETSc.ScalarType) != np.dtype(np.float64):
@@ -18,9 +18,16 @@ class GinkgoPC:
             raise RuntimeError(
                 "The FEM Ginkgo backend requires the optional native/ginkgo bridge"
             ) from exc
+        pc = settings.preconditioner
         self.solver = Solver(
-            settings.executor, settings.device_id, settings.rtol,
-            settings.max_iterations, settings.preconditioner == "jacobi",
+            settings.executor,
+            settings.device_id,
+            settings.rtol,
+            settings.max_iterations,
+            settings.solver,
+            pc if isinstance(pc, str) else pc.type.lower(),
+            pc.nCellsInCoarsestLevel if isinstance(pc, Multigrid) else 64,
+            pc.max_block_size if isinstance(pc, Jacobi) else 1,
         )
 
     def apply(self, pc, rhs, solution) -> None:

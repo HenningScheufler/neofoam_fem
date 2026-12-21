@@ -76,3 +76,25 @@ def test_mcp_writes_a_gmsh_case(tmp_path: Path) -> None:
 
     assert str(case.mesh.path) == "constant/part.msh"  # type: ignore[union-attr]
     assert case.mesh.scale == 1e-3  # type: ignore[union-attr]
+
+
+def test_mcp_fem_numerics(tmp_path: Path) -> None:
+    from neofoam.mcp import tools
+
+    from neofoam_fem.numerics import FemNumerics
+
+    solver = _solver()
+    key = "fem_numerics_config"
+    assert {c.name: c.file for c in tools.list_configs(solver)}[key] == "system/numerics.yaml"
+    schema = tools.config_schema(solver, key).json_schema
+    assert {"PetscSettings", "GinkgoSettings", "Multigrid"} <= set(schema["$defs"])
+    fem = {
+        "thermal": {
+            "backend": "ginkgo",
+            "solver": "gmres",
+            "preconditioner": {"type": "Multigrid", "nCellsInCoarsestLevel": 32},
+        },
+        "mechanical": {"backend": "petsc", "solver": "cg", "preconditioner": "gamg"},
+    }
+    tools.save_case(solver, {key: {"fem": fem}}, str(tmp_path))
+    assert FemNumerics.load(tmp_path) == FemNumerics.model_validate(fem)

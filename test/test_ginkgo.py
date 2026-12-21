@@ -9,12 +9,25 @@ from neofoam_fem.io import SolidCase  # noqa: E402
 from neofoam_fem.solid import SolidRegion  # noqa: E402
 
 
-@pytest.mark.parametrize("executor", ["reference", "omp"])
-def test_ginkgo_matches_petsc(tmp_path, executor):
-    bridge = pytest.importorskip("_neofoam_fem_ginkgo")
-    if executor == "omp":
+@pytest.mark.parametrize(
+    "options",
+    [
+        "backend: ginkgo",
+        "backend: ginkgo, executor: omp",
+        "backend: ginkgo, solver: gmres, "
+        "preconditioner: {type: Multigrid, nCellsInCoarsestLevel: 8}",
+        "backend: ginkgo, solver: bicgstab, preconditioner: {type: Jacobi, max_block_size: 2}",
+        "backend: petsc, solver: cg, preconditioner: gamg",
+        "backend: petsc, solver: gmres, preconditioner: jacobi",
+        "backend: petsc, solver: bcgs, preconditioner: none",
+    ],
+)
+def test_matches_default_lu(tmp_path, options):
+    if "ginkgo" in options:
+        bridge = pytest.importorskip("_neofoam_fem_ginkgo")
+    if "executor: omp" in options:
         try:
-            bridge.Solver("omp", 0, 1e-10, 2000, True)
+            bridge.Solver("omp", 0, 1e-10, 2000, "cg", "jacobi", 64, 1)
         except RuntimeError as exc:
             if "executor or device unavailable" not in str(exc):
                 raise
@@ -42,13 +55,12 @@ def test_ginkgo_matches_petsc(tmp_path, executor):
     system = tmp_path / "system"
     system.mkdir()
     (system / "numerics.yaml").write_text(
-        f"fem:\n  thermal: {{backend: ginkgo, executor: {executor}}}\n"
-        f"  mechanical: {{backend: ginkgo, executor: {executor}}}\n"
+        f"fem:\n  thermal: {{{options}}}\n  mechanical: {{{options}}}\n"
     )
-    ginkgo = SolidRegion(case, case_dir=tmp_path)
-    ginkgo.solve()
+    candidate = SolidRegion(case, case_dir=tmp_path)
+    candidate.solve()
 
-    np.testing.assert_allclose(ginkgo.thermal.T.x.array, petsc.thermal.T.x.array, rtol=1e-8)
+    np.testing.assert_allclose(candidate.thermal.T.x.array, petsc.thermal.T.x.array, rtol=1e-8)
     np.testing.assert_allclose(
-        ginkgo.mechanical.u.x.array, petsc.mechanical.u.x.array, rtol=1e-7, atol=1e-11
+        candidate.mechanical.u.x.array, petsc.mechanical.u.x.array, rtol=1e-7, atol=1e-11
     )
