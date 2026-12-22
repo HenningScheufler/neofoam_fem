@@ -1,7 +1,7 @@
 """Coupled run (conjugate heat transfer) of a 2D section of the cold plate in NeoFOAM's
 multiRun: the coolant channel (NeoN ``incompressibleFluidNeoN``, laminar, with the energy
 equation of its Boussinesq model, no gravity) under the plate above it (neofoam_fem
-``elasticSolid``, steady conduction), coupled Robin-Robin (the fluid's ``coupledMixed``
+``thermalSolid``, steady conduction), coupled Robin-Robin (the fluid's ``coupledMixed``
 against the plate's ``coupledConduction``, nearest-neighbour, IQN-ILS).
 
 From the coupled interface it derives the CFD heat transfer coefficient along the channel,
@@ -168,7 +168,7 @@ boundaryField
             "writeControl": "timeStep",
             "writeInterval": int(round(end / dt / 2)),
             "writePrecision": 10,
-            "participants": {"fluid": "incompressibleFluidNeoN", "plate": "elasticSolid"},
+            "participants": {"fluid": "incompressibleFluidNeoN", "plate": "thermalSolid"},
         },
     )
     foam(
@@ -228,7 +228,7 @@ def main() -> None:
     from neofoam_fem.coupling.ports import coupled_ports  # noqa: PLC0415
     from neofoam_fem.solid.region import SolidRegion  # noqa: PLC0415
     from neofoam_fem.solver import run_multi_region  # noqa: PLC0415
-    from neofoam_fem.solver.elasticSolid.configs import load_case  # noqa: PLC0415
+    from neofoam_fem.solver.thermalSolid.configs import load_case  # noqa: PLC0415
 
     # each time step's coupling iterations, the final one included (on the leader's thread)
     iterations: list[int] = []

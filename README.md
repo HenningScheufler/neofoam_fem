@@ -59,7 +59,8 @@ can wrap `solve_solid`. Result files are written to `results/<region>/solid.vtkh
 
 | Solver | Patch | Sends | Receives |
 |---|---|---|---|
-| `elasticSolid` | `coupledConduction` | Near-wall temperature and conductance | Near-wall temperature and conductance |
+| `thermalSolid` | `coupledConduction` | Near-wall temperature and conductance | Near-wall temperature and conductance |
+| `elasticSolid` | `coupledConduction`, with a `thermal` block | as `thermalSolid` | as `thermalSolid` |
 | `elasticSolid` | `coupledForce` | Wall displacement | Wall traction |
 
 The [thermoelastic example](examples/thermoelastic_plate/) uses a separate
@@ -68,12 +69,12 @@ temperatures to the elastic mesh, and solves thermal expansion there.
 
 ```bash
 pixi run neofoam-fem elasticSolid -case examples/elastic_cantilever
-pixi run neofoam-fem elasticSolid -case examples/thermal_plate
+pixi run neofoam-fem thermalSolid -case examples/thermal_plate
 pixi run neofoam-fem multirun -case examples/thermoelastic_plate
 ```
 
 Source OpenFOAM and install the plugin in the NeoFOAM environment before running
-these commands. NeoFOAM also discovers `elasticsolid` through
+these commands. NeoFOAM also discovers `elasticsolid` and `thermalsolid` through
 `neofoam solver` and recognizes the camel-case names in `participants`.
 
 For same-mesh thermoelasticity, run `neofoam-fem elasticSolid -case DIR`
@@ -90,8 +91,8 @@ or `system/<region>/adjoint.yaml` for a named region.
 - `elasticSolid` accepts a `gradients` list of named `stress_norm`, `compliance`,
   or `volume_fraction` objectives. The result files contain the objective and
   its supported mesh-node and material-density derivatives.
-- `elasticSolid` accepts `objective: mean_temperature` and an optional
-  `heat_flux_patches` list. For steady heat conduction with a temperature
+- `thermalSolid`, and `elasticSolid` with a `thermal` block, accept
+  `objective: mean_temperature` and an optional `heat_flux_patches` list. For steady heat conduction with a temperature
   reference, it computes derivatives with respect to the uniform volumetric
   source and the selected prescribed heat fluxes. The thermal adjoint requires
   a heat operator independent of a coupled conduction interface.
@@ -136,12 +137,12 @@ oversubscribed the cores in coupled runs: 2 min 21 s vs 44 s).
 | iterative (CG+GAMG) vs LU | | < 1e-7 relative |
 | interface: projection of fluid faces onto a tet patch | `sum A_f h_f` | < 0.2 % (NN onto the coarse nodes: much larger) |
 | coupled Robin = convection BC; coupledForce initial pressure = pressure BC | | 1e-9 |
-| **multiRun**: NeoFOAM `heatConductionNeoN` (`coupledMixed`) ⇄ `elasticSolid`, composite slab, non-matching meshes, IQN-ILS | piecewise linear, interface 325 K | < 1e-6 K; flux into the solid exact to 1e-6 |
+| **multiRun**: NeoFOAM `heatConductionNeoN` (`coupledMixed`) ⇄ `thermalSolid`, composite slab, non-matching meshes, IQN-ILS | piecewise linear, interface 325 K | < 1e-6 K; flux into the solid exact to 1e-6 |
 | **multiRun FSI port**: a test "fluid" sending `WallTraction` ⇄ `elasticSolid` (2D plane stress P2 cantilever under the received traction) | `wL^4/8EI` | 0.8 %, and the fluid gets the displacement back |
 | 5 in-process 3D P2 solves | RSS growth | 19 MB (< 200 MB) |
 
 Examples: [flow_over_heated_plate](examples/flow_over_heated_plate) (NeoFOAM's CHT tutorial
-with the plate as `elasticSolid`: mean plate-top temperature 303.880 K, the tutorial's
+with the plate as `thermalSolid`: mean plate-top temperature 303.880 K, the tutorial's
 `heatConductionNeoN` plate 303.869 K) and [cold_plate_solid](examples/cold_plate_solid) (battery cold plate: standalone,
 2D coupled CHT with NeoFOAM, one-way CFD → 3D FEM, GEMSEO DOE).
 
@@ -254,7 +255,7 @@ fem:
     preconditioner: gamg
 ```
 
-For MCP, use solver `elasticSolid`
+For MCP, use solver `thermalSolid` or `elasticSolid`
 and config key `fem_numerics_config`
 with the same `fem` mapping. This requires a multiphysics NeoFOAM installation
 with `neofoam.framework.coupling`.

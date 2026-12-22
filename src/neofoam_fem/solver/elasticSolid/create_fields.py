@@ -17,8 +17,8 @@ from neofoam.framework.model import ModelRuntime
 from neofoam.postprocess import postProcess
 
 from neofoam_fem.postprocess import write_on_first_process
+from neofoam_fem.solid.model import SolidModel
 from neofoam_fem.solver.elasticSolid.configs import ControlDictConfig, load_config
-from neofoam_fem.solver.elasticSolid.models import SolidModel
 from neofoam_fem.solver.elasticSolid.solver_spec import elasticSolid
 
 

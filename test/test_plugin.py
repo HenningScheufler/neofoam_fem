@@ -17,8 +17,10 @@ def test_entry_points_are_installed() -> None:
     assert {(ep.group, ep.name) for ep in entry_points} == {
         ("neofoam.plugins", "fem"),
         ("neofoam.solvers", "elasticSolid"),
+        ("neofoam.solvers", "thermalSolid"),
         ("neofoam.solvers", "multiRunMechanics"),
         ("neofoam.region_solvers", "elasticSolid"),
+        ("neofoam.region_solvers", "thermalSolid"),
         ("console_scripts", "neofoam-fem"),
     }
 
@@ -36,9 +38,11 @@ def test_region_solver_entry_point_resolves_through_the_neofoam_registry() -> No
 
     from neofoam_fem import plugin  # importing it installs the lookup  # noqa: PLC0415
     from neofoam_fem.solver.elasticSolid import elasticSolid  # noqa: PLC0415
+    from neofoam_fem.solver.thermalSolid import thermalSolid  # noqa: PLC0415
 
     plugin.install()
     assert registry.resolve_solver("elasticSolid") is elasticSolid
+    assert registry.resolve_solver("thermalSolid") is thermalSolid
     assert "elasticSolid" in registry.list_solver_names()
     assert registry.resolve_solver("heatConductionNeoN").name == "heatConductionNeoN"
     with pytest.raises(ValueError):
@@ -54,6 +58,7 @@ def test_neofoam_cli_lists_the_plugin_solvers() -> None:
         ["neofoam", "solver", "--help"], capture_output=True, text=True, env=env
     )
     assert "elasticsolid" in result.stdout
+    assert "thermalsolid" in result.stdout
     assert "multirunmechanics" in result.stdout
 
 

@@ -3,7 +3,7 @@ coupled to NeoFOAM fluid regions through the multiphysics stack's coupling hooks
 
 Nothing heavy is imported here: neofoam imports this package's plugin module on every
 command, and the case models work without dolfinx. The physics lives in
-:mod:`neofoam_fem.solid`, the NeoFOAM region solver in :mod:`neofoam_fem.solver.elasticSolid`,
+:mod:`neofoam_fem.solid`, the NeoFOAM region solvers in :mod:`neofoam_fem.solver`,
 the GEMSEO wrapper in :mod:`neofoam_fem.optimization.discipline`.
 """
 

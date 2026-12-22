@@ -5,7 +5,7 @@
     solid = SolidRegion(case)
     result = solid.run()             # steady (or a standalone transient run) -> SolidResult
 
-A coupled run (NeoFOAM's ``multiRun`` via :mod:`neofoam_fem.solver.elasticSolid`) drives the same
+A coupled run (NeoFOAM's ``multiRun`` via :mod:`neofoam_fem.solver`) drives the same
 object step by step: ``start_step()`` once per time step, ``solve(dt)`` once per coupling
 iteration (it re-solves from the same old state, so it may repeat), and the coupling views
 ``thermal_interface(patch)`` / ``mechanical_interface(patch)``.

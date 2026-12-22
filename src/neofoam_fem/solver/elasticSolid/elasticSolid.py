@@ -1,7 +1,8 @@
 # NB: no ``from __future__ import annotations`` — NeoFOAM's operations take ``ctx: Context``
 # and its dependency resolver matches ``param.annotation is Context``.
 
-"""``elasticSolid`` — the dolfinx solid as a NeoFOAM region solver (NeoFOAM 0.4, ``pr04/9``).
+"""``elasticSolid`` — solid mechanics as a NeoFOAM region solver (NeoFOAM 0.4, ``pr04/9``), with
+optional heat conduction on the same mesh. ``thermalSolid`` solves heat conduction alone.
 
 A region runs its own graph, as NeoFOAM's ``heatConductionNeoN`` does::
 

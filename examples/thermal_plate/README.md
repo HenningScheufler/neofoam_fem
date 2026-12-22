@@ -6,5 +6,5 @@ The remaining edges are insulated. The steady solution is linear along the plate
 With NeoFOAM and the FEM plugin installed, run this from the repository root.
 
 ```bash
-neofoam-fem elasticSolid -case examples/thermal_plate
+neofoam-fem thermalSolid -case examples/thermal_plate
 ```

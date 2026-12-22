@@ -139,3 +139,18 @@ def test_mcp_solver_options_share_split_case_numerics(tmp_path: Path) -> None:
     assert case.thermal is not None
     assert case.thermal.degree == 1
     assert isinstance(FemNumerics.load(case_dir).thermal, GinkgoSettings)
+
+
+def test_thermal_solid_takes_heat_conduction_only(tmp_path: Path) -> None:
+    from neofoam.mcp import tools  # noqa: PLC0415
+    from pydantic import ValidationError  # noqa: PLC0415
+
+    from neofoam_fem.plugin import resolve_solver  # noqa: PLC0415
+    from neofoam_fem.solver.thermalSolid.configs import SolidCaseConfig  # noqa: PLC0415
+
+    schema = tools.config_schema(resolve_solver("thermalSolid"), "solid_case_config").json_schema
+    assert "thermal" in schema["required"]
+    solid = {"mesh": {"type": "rectangle"}, "thermal": {}}
+    assert SolidCaseConfig.model_validate(solid).mechanical is None
+    with pytest.raises(ValidationError, match="mechanical"):
+        SolidCaseConfig.model_validate(solid | {"mechanical": {}})

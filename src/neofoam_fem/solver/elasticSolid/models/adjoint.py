@@ -37,8 +37,8 @@ from pydantic import Field, model_validator
 from neofoam_fem.io.base import Io
 from neofoam_fem.io.case_config import read_yaml
 from neofoam_fem.optimization.objectives import Compliance, StressNorm, VolumeFraction
+from neofoam_fem.solid.model import SolidModel
 from neofoam_fem.solver.elasticSolid.models.elasticSolidModel import elasticSolidModel
-from neofoam_fem.solver.elasticSolid.models.solid import SolidModel
 
 __all__ = ["AdjointConfig", "Gradients", "adjoint"]
 

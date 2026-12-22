@@ -110,15 +110,16 @@ def test_transient_sine_mode_decays_exponentially() -> None:
 
 
 @pytest.mark.neofoam
-def test_thermal_solver_spec_runs_the_plate_example(tmp_path, monkeypatch):
+@pytest.mark.parametrize("name", ["thermalSolid", "elasticSolid"])
+def test_thermal_solver_spec_runs_the_plate_example(name, tmp_path, monkeypatch):
     pytest.importorskip("neofoam.framework.coupling", exc_type=ImportError)
 
-    from neofoam_fem.solver.elasticSolid import elasticSolid  # noqa: PLC0415
+    from neofoam_fem.plugin import resolve_solver  # noqa: PLC0415
 
     example = Path(__file__).resolve().parents[3] / "examples/thermal_plate"
     case = copytree(example, tmp_path / "case")
     monkeypatch.chdir(case)
-    ctx = elasticSolid.instantiate().run()
+    ctx = resolve_solver(name).instantiate().run()
     model = ctx.models["solid"]
     model.close_output()
     region = model.region

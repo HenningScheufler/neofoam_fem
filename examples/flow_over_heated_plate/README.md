@@ -1,12 +1,12 @@
-# Flow over a heated plate: elasticSolid in NeoFOAM's multiRun (CHT)
+# Flow over a heated plate: thermalSolid in NeoFOAM's multiRun (CHT)
 
 NeoFOAM's `flowOverHeatedPlate` tutorial (NeoFOAM 0.4, `pr04/9-precice-fsi`; after preCICE's
-flow-over-heated-plate) with the plate as a **neofoam_fem `elasticSolid` region**
+flow-over-heated-plate) with the plate as a **neofoam_fem `thermalSolid` region**
 instead of NeoFOAM's `heatConductionNeoN`:
 
 | | NeoFOAM tutorial | here |
 |---|---|---|
-| `system/controlDict.yaml` | `solid: heatConductionNeoN` | `solid: elasticSolid` |
+| `system/controlDict.yaml` | `solid: heatConductionNeoN` | `solid: thermalSolid` |
 | solid case | `constant/solid/thermalProperties`, `0/solid/T`, blockMesh | `constant/solid/solid.yaml` (a `SolidCase`) |
 | fluid | `incompressibleFluid` (OpenFOAM), Boussinesq with gravity | `incompressibleFluidNeoN` (NeoN), Boussinesq without gravity (`g = 0`) |
 | coupled patches | `interface`: `coupledTemperature`, `top`: `coupledHeatFlux` (Dirichlet-Neumann) | `interface`: `coupledMixed`, `ymax`: `coupledConduction` (Robin-Robin) |
@@ -25,10 +25,10 @@ Result (t = 1 s, plate top, 101 points; `log.compare`):
 
 | | value |
 |---|---|
-| elasticSolid vs NeoFOAM's tutorial | max abs dT = 0.16 K, RMS 0.04 K |
-| mean wall temperature | elasticSolid 303.880 K, tutorial (`heatConductionNeoN`) 303.869 K; preCICE reference 303.77 K |
+| thermalSolid vs NeoFOAM's tutorial | max abs dT = 0.16 K, RMS 0.04 K |
+| mean wall temperature | thermalSolid 303.880 K, tutorial (`heatConductionNeoN`) 303.869 K; preCICE reference 303.77 K |
 
-The mean wall temperature is the one elasticSolid gave against NeoFOAM's FEniCSx plate on
+The mean wall temperature is the one thermalSolid gave against NeoFOAM's FEniCSx plate on
 the multiphysics branch (`feat/fsi`). The tutorial's plate differs in its fluid solver,
 coupling (Dirichlet-Neumann) and discretization (finite volumes, 100 faces on the top), hence
 the local differences.

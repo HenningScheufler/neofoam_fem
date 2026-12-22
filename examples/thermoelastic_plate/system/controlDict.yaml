@@ -3,5 +3,5 @@ endTime: 1.0
 deltaT: 1.0
 writeInterval: 1
 participants:
-  thermal: elasticSolid
+  thermal: thermalSolid
   elastic: elasticSolid

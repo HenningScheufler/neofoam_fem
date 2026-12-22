@@ -47,8 +47,8 @@ from neofoam.io import YAML, BaseConfig, IOStrategy, region_file
 from pydantic import Field
 
 from neofoam_fem.io.base import Var
+from neofoam_fem.solid.model import SolidModel
 from neofoam_fem.solver.elasticSolid.models.elasticSolidModel import elasticSolidModel
-from neofoam_fem.solver.elasticSolid.models.solid import SolidModel
 
 __all__ = ["PeakStress", "RefinementConfig", "refine_and_rerun", "refinement"]
 

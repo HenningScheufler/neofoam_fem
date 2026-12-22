@@ -7,4 +7,4 @@ writeInterval: 20
 writePrecision: 10
 participants:
   fluid: incompressibleFluidNeoN
-  solid: elasticSolid
+  solid: thermalSolid
