@@ -11,7 +11,7 @@ import pytest
 def test_mean_temperature_adjoint(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     pytest.importorskip("dolfinx")
     pytest.importorskip("neofoam.framework.model", exc_type=ImportError)
-    from neofoam_fem.solver.thermalSolid import thermalSolid  # noqa: PLC0415
+    from neofoam_fem.solver.elasticSolid import elasticSolid  # noqa: PLC0415
 
     example = Path(__file__).resolve().parents[3] / "examples/thermal_plate"
     case = shutil.copytree(example, tmp_path / "plate")
@@ -22,7 +22,7 @@ def test_mean_temperature_adjoint(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     )
     (case / "system/adjoint.yaml").write_text("heat_flux_patches: [xmax]\n")
     monkeypatch.chdir(case)
-    ctx = thermalSolid.instantiate().run()
+    ctx = elasticSolid.instantiate().run()
     model = ctx.models["solid"]
     model.close_output()
     length, conductivity = 0.2, 167.0

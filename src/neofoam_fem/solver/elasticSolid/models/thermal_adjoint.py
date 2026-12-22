@@ -12,9 +12,10 @@ from neofoam.framework.model import ModelSpec
 from neofoam.io import YAML, BaseConfig, IOStrategy, region_file
 from pydantic import Field
 
+from neofoam_fem.case_config import read_yaml
 from neofoam_fem.io import Convection, CoupledConduction, FixedTemperature, HeatFlux
 from neofoam_fem.solid_model import SolidModel
-from neofoam_fem.solver.thermalSolid.models import thermalSolidModel
+from neofoam_fem.solver.elasticSolid.models import elasticSolidModel
 
 if TYPE_CHECKING:
     from neofoam_fem.solid import ThermalProblem
@@ -91,13 +92,14 @@ def _integral(problem: "ThermalProblem", form: object) -> float:
     return float(problem.region.comm.allreduce(local, op=MPI.SUM))
 
 
-thermal_adjoint = ModelSpec("thermalAdjoint").register_with(thermalSolidModel)
+thermal_adjoint = ModelSpec("thermalAdjoint").register_with(elasticSolidModel)
 thermal_adjoint.config(ThermalAdjointConfig)
 
 
 @thermal_adjoint.detect  # type: ignore[misc]
 def detect(case_dir: Path, mesh_region: str = "region0") -> bool:
-    return (case_dir / Path(region_file(CONFIG_FILE, mesh_region))).is_file()
+    path = case_dir / Path(region_file(CONFIG_FILE, mesh_region))
+    return path.is_file() and "gradients" not in read_yaml(path)
 
 
 @thermal_adjoint.load  # type: ignore[misc]

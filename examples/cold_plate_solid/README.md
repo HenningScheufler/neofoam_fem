@@ -14,7 +14,7 @@ pixi run cold-plate     # all steps, each under a 6 GB memory cap (peak RSS prin
 |---|---|---|
 | `geometry.py` | gmsh/OCC: 3D plate (59 k tets; patches cell1, cell2, top, bolts, pin_fixed, pin_slide, bottom, channel, ends, sides), 2D section | – |
 | `run_standalone.py` | 3D FEM, channel `h` from a laminar correlation (Nu = 4.12, h = 464 W/m²K) | 0.76 GB |
-| `run_coupled.py` | **coupled 2D CHT in NeoFOAM's multiRun**: channel (NeoN `incompressibleFluidNeoN` + energy, 120 × 20 cells) under the plate section (`thermalSolid`), Robin-Robin `coupledConduction`, IQN-ILS; 500 steps, 1 s | 0.46 GB |
+| `run_coupled.py` | **coupled 2D CHT in NeoFOAM's multiRun**: channel (NeoN `incompressibleFluidNeoN` + energy, 120 × 20 cells) under the plate section (`elasticSolid`), Robin-Robin `coupledConduction`, IQN-ILS; 500 steps, 1 s | 0.46 GB |
 | `run_one_way.py` | CFD → 3D FEM: `h(x)` from the coupled run on the channel walls of the 3D plate | 0.77 GB |
 | `study.py` | GEMSEO DOE (9 samples, each in a fresh process) over cell power and `h` | 0.75 GB per sample |
 

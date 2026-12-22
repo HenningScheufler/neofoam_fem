@@ -34,6 +34,7 @@ from neofoam.framework.model import ModelSpec
 from neofoam.io import YAML, BaseConfig, IOStrategy, region_file
 from pydantic import Field, model_validator
 
+from neofoam_fem.case_config import read_yaml
 from neofoam_fem.io import Compliance, Io, StressNorm, VolumeFraction
 from neofoam_fem.models import solidFEMModel
 from neofoam_fem.solid_model import SolidModel
@@ -120,7 +121,8 @@ adjoint.config(AdjointConfig)
 
 @adjoint.detect  # type: ignore[misc]
 def detect(case_dir: Path, mesh_region: str = "region0") -> bool:
-    return (case_dir / Path(region_file(CONFIG_FILE, mesh_region))).is_file()
+    path = case_dir / Path(region_file(CONFIG_FILE, mesh_region))
+    return path.is_file() and "gradients" in read_yaml(path)
 
 
 # NeoFOAM's default load does not validate: a typing error would go unnoticed

@@ -137,8 +137,8 @@ def test_contact_force_and_a_body_selection(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     "command",
     [
-        [sys.executable, "-m", "neofoam_fem.cli", "thermoelasticSolid"],
-        ["neofoam", "solver", "thermoelasticsolid"],
+        [sys.executable, "-m", "neofoam_fem.cli", "elasticSolid"],
+        ["neofoam", "solver", "elasticsolid"],
     ],
 )
 def test_a_run_writes_the_declared_tables(tmp_path: Path, command: list[str]) -> None:

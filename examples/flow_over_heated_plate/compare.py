@@ -1,4 +1,4 @@
-"""Compare the plate's top temperature at t = 1 s: thermalSolid (this case) against NeoFOAM's
+"""Compare the plate's top temperature at t = 1 s: elasticSolid (this case) against NeoFOAM's
 own heatConductionNeoN plate (the unchanged tutorial, run once into reference/: its fluid is
 incompressibleFluid, coupled Dirichlet-Neumann) and the mean wall temperature of preCICE's
 reference result (303.77 K, from the tutorial's README).
@@ -78,12 +78,12 @@ def main() -> None:
     diff = T - np.interp(x, x_ref, T_ref)
     print(f"fluid region: {fluid}; plate top at t = 1 s, {len(x)} points")
     print(
-        f"thermalSolid vs NeoFOAM heatConductionNeoN: max |dT| = {np.max(np.abs(diff)):.3e} K, "
+        f"elasticSolid vs NeoFOAM heatConductionNeoN: max |dT| = {np.max(np.abs(diff)):.3e} K, "
         f"RMS = {np.sqrt(np.mean(diff**2)):.3e} K"
     )
     mean = np.trapezoid(T, x) / (x[-1] - x[0])
     print(
-        f"mean wall T: thermalSolid {mean:.3f} K, heatConductionNeoN {np.mean(T_ref):.3f} K, "
+        f"mean wall T: elasticSolid {mean:.3f} K, heatConductionNeoN {np.mean(T_ref):.3f} K, "
         f"preCICE reference {PRECICE_MEAN_WALL_T} K"
     )
 

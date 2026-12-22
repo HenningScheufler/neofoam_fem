@@ -1,4 +1,4 @@
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from neofoam.framework.context import Context
 
@@ -7,12 +7,23 @@ from neofoam_fem.solver import run_command
 from neofoam_fem.solver.elasticSolid.configs import SolidCaseConfig
 from neofoam_fem.solver.elasticSolid.create_fields import create_fields
 from neofoam_fem.solver.elasticSolid.models import elasticSolidModel
-from neofoam_fem.solver.elasticSolid.solver_spec import elasticSolid
-from neofoam_fem.solver.thermoelastic import TemperatureReceiver
-
-configure_solver(
-    elasticSolid, SolidCaseConfig, elasticSolidModel, create_fields, TemperatureReceiver
+from neofoam_fem.solver.elasticSolid.models.thermal_adjoint import (
+    thermal_adjoint as _thermal_adjoint,  # noqa: F401
 )
+from neofoam_fem.solver.elasticSolid.solver_spec import elasticSolid
+from neofoam_fem.solver.thermoelastic import TemperatureReceiver, TemperatureSender
+
+if TYPE_CHECKING:
+    from neofoam_fem.solid import SolidRegion
+
+
+def temperature_port(region: "SolidRegion") -> TemperatureSender | TemperatureReceiver:
+    if region.thermal is not None:
+        return TemperatureSender(region)
+    return TemperatureReceiver(region)
+
+
+configure_solver(elasticSolid, SolidCaseConfig, elasticSolidModel, create_fields, temperature_port)
 
 
 def run(region: str | None = None) -> Context:
