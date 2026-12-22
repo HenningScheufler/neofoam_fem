@@ -27,9 +27,15 @@ from neofoam_fem.solid import SolidRegion  # noqa: E402
         "backend: petsc, solver: bcgs, preconditioner: none",
         "backend: petsc, preconditioner: ilu",
         "backend: petsc, preconditioner: icc",
+        "backend: petsc, solver: hypre",
     ],
 )
 def test_matches_default_lu(tmp_path, options):
+    if "solver: hypre" in options:
+        from petsc4py import PETSc  # noqa: PLC0415
+
+        if not PETSc.Sys.hasExternalPackage("hypre"):
+            pytest.skip("PETSc was built without HYPRE")
     if "ginkgo" in options:
         bridge = pytest.importorskip("_neofoam_fem_ginkgo")
     if "executor: omp" in options:

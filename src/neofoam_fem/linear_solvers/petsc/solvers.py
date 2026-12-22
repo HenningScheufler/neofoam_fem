@@ -8,13 +8,15 @@ from neofoam_fem.linear_solvers.petsc.preconditioners import Gamg
 
 class PetscSettings(IterationControls):
     backend: Literal["petsc"] = "petsc"
-    solver: Literal["cg", "gmres", "bcgs", "lu"] | None = None
+    solver: Literal["cg", "gmres", "bcgs", "lu", "hypre"] | None = None
     preconditioner: Literal["jacobi", "none", "gamg", "ilu", "icc"] | Gamg | None = None
 
     @model_validator(mode="after")
-    def check_lu(self) -> "PetscSettings":
+    def check_preconditioner(self) -> "PetscSettings":
         if self.solver == "lu" and self.preconditioner:
             raise ValueError("LU does not accept an iterative preconditioner")
+        if self.solver == "hypre" and self.preconditioner:
+            raise ValueError("The hypre solver preset uses the BoomerAMG preconditioner")
         return self
 
     def options(self, fallback: PetscOptions) -> PetscOptions:
@@ -31,10 +33,15 @@ class PetscSettings(IterationControls):
         if isinstance(preconditioner, Gamg):
             pc = "gamg"
             overrides = preconditioner.options()
+        elif self.solver == "hypre":
+            pc = "hypre"
+            overrides = {"pc_hypre_type": "boomeramg"}
         else:
             pc = preconditioner or "gamg"
             overrides = {}
-        solver = self.solver or ("gmres" if pc == "ilu" else "cg")
+        solver = (
+            "gmres" if self.solver == "hypre" else self.solver or ("gmres" if pc == "ilu" else "cg")
+        )
         return {
             **(fallback if pc == "gamg" and fallback["pc_type"] == pc else {}),
             "ksp_type": solver,

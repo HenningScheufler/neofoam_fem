@@ -263,7 +263,9 @@ The `fem` block can share the file with the split-case `thermal` and
 `mechanical` discretization blocks.
 
 * PETSc accepts `lu` (MUMPS, omit the preconditioner), `cg`, `gmres` and
-  `bcgs` (BiCGSTAB). Iterative choices accept `none`, `jacobi`, `gamg`,
+  `bcgs` (BiCGSTAB). The `hypre` preset uses PETSc GMRES with HYPRE BoomerAMG
+  and requires PETSc built with HYPRE. Omit `preconditioner` for this preset.
+  Other iterative choices accept `none`, `jacobi`, `gamg`,
   `ilu` and `icc`. PETSc’s native factorization preconditioners `ilu` and
   `icc` are for serial solves.
   Specifying only an iterative method selects GAMG. Specifying only a
