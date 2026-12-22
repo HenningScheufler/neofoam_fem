@@ -4,7 +4,7 @@ the lumped L2 projection (conservative on coinciding surfaces) and force summati
 import numpy as np
 import pytest
 
-from neofoam_fem.mapping import (
+from neofoam_fem.mesh.mapping import (
     NearestNeighbour,
     Projection,
     SurfaceMesh,

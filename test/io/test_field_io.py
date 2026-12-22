@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from neofoam_fem.case_config import load_split_case
-from neofoam_fem.field_io import FieldIO, UniformData, write_uniform
+from neofoam_fem.io.case_config import load_split_case
+from neofoam_fem.io.field_io import FieldIO, UniformData, write_uniform
 
 
 def test_uniform_fields_and_csv(tmp_path: Path):

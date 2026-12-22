@@ -11,7 +11,7 @@ import pytest
 
 pytest.importorskip("dolfinx")
 
-from neofoam_fem.io import (  # noqa: E402
+from neofoam_fem.io.base import (  # noqa: E402
     Box,
     Fixed,
     FixedComponents,
@@ -25,9 +25,9 @@ from neofoam_fem.io import (  # noqa: E402
     ThermalSettings,
     Traction,
 )
-from neofoam_fem.mesh import create_mesh  # noqa: E402
-from neofoam_fem.sensitivity import objective_gradient  # noqa: E402
-from neofoam_fem.solid import SolidRegion  # noqa: E402
+from neofoam_fem.mesh.solid_mesh import create_mesh  # noqa: E402
+from neofoam_fem.optimization.sensitivity import objective_gradient  # noqa: E402
+from neofoam_fem.solid.region import SolidRegion  # noqa: E402
 
 NORM = StressNorm(patch="ymax", power=20.0)
 STEP = 1e-6

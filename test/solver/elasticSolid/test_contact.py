@@ -19,7 +19,7 @@ gmsh = pytest.importorskip("gmsh")
 import ufl  # noqa: E402
 from dolfinx import fem  # noqa: E402
 
-from neofoam_fem.io import (  # noqa: E402
+from neofoam_fem.io.base import (  # noqa: E402
     Contact,
     Displacement,
     FixedComponents,
@@ -29,7 +29,7 @@ from neofoam_fem.io import (  # noqa: E402
     SolidCase,
     Traction,
 )
-from neofoam_fem.solid import SolidRegion  # noqa: E402
+from neofoam_fem.solid.region import SolidRegion  # noqa: E402
 
 L, H, P = 0.01, 0.01, 1e6  # m, m, Pa
 STEEL = Material(E=200e9, nu=0.3)
@@ -265,8 +265,8 @@ import json, sys
 import ufl
 from dolfinx import fem
 from mpi4py import MPI
-from neofoam_fem.io import SolidCase
-from neofoam_fem.solid import SolidRegion
+from neofoam_fem.io.base import SolidCase
+from neofoam_fem.solid.region import SolidRegion
 
 region = SolidRegion(SolidCase.model_validate_json(open(sys.argv[1]).read()))
 region.mechanical.solve()

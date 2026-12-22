@@ -22,8 +22,8 @@ from mpi4py import MPI
 from scipy.sparse import csr_matrix, diags
 from scipy.spatial import cKDTree
 
-from neofoam_fem.io import Density
-from neofoam_fem.mesh import SolidMesh
+from neofoam_fem.io.base import Density
+from neofoam_fem.mesh.solid_mesh import SolidMesh
 
 __all__ = ["CellDensity"]
 

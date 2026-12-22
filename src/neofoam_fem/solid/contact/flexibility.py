@@ -36,11 +36,11 @@ from dolfinx.fem.petsc import apply_lifting, assemble_matrix, assemble_vector, s
 from petsc4py import PETSc
 from scipy.spatial import cKDTree
 
-from neofoam_fem.contact import ContactResult
-from neofoam_fem.io import Contact
+from neofoam_fem.io.base import Contact
+from neofoam_fem.solid.contact.penalty import ContactResult
 
 if TYPE_CHECKING:
-    from neofoam_fem.solid import MechanicalProblem
+    from neofoam_fem.solid.region import MechanicalProblem
 
 __all__ = ["FlexibilityContactSolver", "solve_contact"]
 

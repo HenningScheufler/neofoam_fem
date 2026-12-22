@@ -435,13 +435,13 @@ def test_coupled_ports_are_declared_and_the_solver_resolves(tmp_path: Path) -> N
         WallTraction,
     )
 
-    from neofoam_fem.io import SolidCase  # noqa: PLC0415
+    from neofoam_fem.io.base import SolidCase  # noqa: PLC0415
     from neofoam_fem.region import (  # noqa: PLC0415
         ConductionPort,
         ForcePort,
         coupled_ports,
     )
-    from neofoam_fem.solid import SolidRegion  # noqa: PLC0415
+    from neofoam_fem.solid.region import SolidRegion  # noqa: PLC0415
 
     case = SolidCase.model_validate(
         {

@@ -5,8 +5,8 @@ import pytest
 
 pytest.importorskip("dolfinx")
 
-from neofoam_fem.io import SolidCase  # noqa: E402
-from neofoam_fem.solid import SolidRegion  # noqa: E402
+from neofoam_fem.io.base import SolidCase  # noqa: E402
+from neofoam_fem.solid.region import SolidRegion  # noqa: E402
 
 
 @pytest.mark.parametrize(

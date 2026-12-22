@@ -17,7 +17,7 @@ from cold_plate import (
     set_channel_robin,
 )
 
-from neofoam_fem.solid import ResultWriter, SolidRegion
+from neofoam_fem.solid.region import ResultWriter, SolidRegion
 
 HERE = Path(__file__).resolve().parent
 

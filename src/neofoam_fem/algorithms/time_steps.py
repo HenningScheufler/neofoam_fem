@@ -11,7 +11,7 @@ every phase starts and ends on a step::
 import math
 from itertools import cycle
 
-from neofoam_fem.io import Io, Var
+from neofoam_fem.io.base import Io, Var
 
 __all__ = ["TimePhase", "next_step"]
 

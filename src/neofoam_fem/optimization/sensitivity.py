@@ -18,10 +18,10 @@ import ufl
 from dolfinx import fem, la
 from mpi4py import MPI
 
-from neofoam_fem.io import Compliance, CoupledForce, Displacement, StressNorm, VolumeFraction
+from neofoam_fem.io.base import Compliance, CoupledForce, Displacement, StressNorm, VolumeFraction
 
 if TYPE_CHECKING:
-    from neofoam_fem.solid import MechanicalProblem, SolidRegion
+    from neofoam_fem.solid.region import MechanicalProblem, SolidRegion
 
 __all__ = ["check", "objective_gradient", "objective_value"]
 

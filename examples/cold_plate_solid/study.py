@@ -11,7 +11,7 @@ import numpy as np
 from cold_plate import cold_plate
 from gemseo import create_scenario
 
-from neofoam_fem.io import design_space
+from neofoam_fem.io.base import design_space
 
 HERE = Path(__file__).resolve().parent
 

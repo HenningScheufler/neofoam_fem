@@ -8,7 +8,7 @@ from urllib.parse import quote
 import numpy as np
 from numpy.typing import ArrayLike
 
-from neofoam_fem.io import Io
+from neofoam_fem.io.base import Io
 
 
 class Reader(Io):

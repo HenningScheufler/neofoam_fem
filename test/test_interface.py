@@ -9,7 +9,7 @@ pytest.importorskip("dolfinx")
 
 from dolfinx import fem  # noqa: E402
 
-from neofoam_fem.io import (  # noqa: E402
+from neofoam_fem.io.base import (  # noqa: E402
     Box,
     Convection,
     CoupledConduction,
@@ -22,8 +22,8 @@ from neofoam_fem.io import (  # noqa: E402
     SolidCase,
     ThermalSettings,
 )
-from neofoam_fem.mapping import NearestNeighbour, Projection  # noqa: E402
-from neofoam_fem.solid import SolidRegion  # noqa: E402
+from neofoam_fem.mesh.mapping import NearestNeighbour, Projection  # noqa: E402
+from neofoam_fem.solid.region import SolidRegion  # noqa: E402
 
 
 def _fluid_faces(n: int, lx: float, ly: float, z: float) -> tuple[np.ndarray, np.ndarray]:

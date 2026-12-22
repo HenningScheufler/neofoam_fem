@@ -11,21 +11,21 @@ from typing import TYPE_CHECKING, Any, Optional
 
 import numpy as np
 
-from neofoam_fem.field_io import FieldIO, Results
-from neofoam_fem.io import SolidCase
+from neofoam_fem.io.base import SolidCase
+from neofoam_fem.io.field_io import FieldIO, Results
 
 if TYPE_CHECKING:
-    from neofoam_fem.solid import ResultWriter, SolidRegion
+    from neofoam_fem.solid.region import ResultWriter, SolidRegion
 
 __all__ = ["SolidModel"]
 
 
 class SolidModel:
-    """``models.solid``: the :class:`~neofoam_fem.solid.SolidRegion` and its output."""
+    """``models.solid``: the :class:`~neofoam_fem.solid.region.SolidRegion` and its output."""
 
     def __init__(self, case: SolidCase, case_dir: Path, region: Optional[str]) -> None:
-        from neofoam_fem.case_config import read_yaml  # noqa: PLC0415
-        from neofoam_fem.solid import SolidRegion  # dolfinx only here  # noqa: PLC0415
+        from neofoam_fem.io.case_config import read_yaml  # noqa: PLC0415
+        from neofoam_fem.solid.region import SolidRegion  # dolfinx only here  # noqa: PLC0415
 
         self.region = SolidRegion(case, case_dir=case_dir, region=region)
         #: the folder of the region's results
@@ -132,7 +132,7 @@ def output_config(
 
 
 def make_writer(region: "SolidRegion", output: Results) -> "ResultWriter | _VtkHdfOutput":
-    from neofoam_fem.solid import ResultWriter  # noqa: PLC0415
+    from neofoam_fem.solid.region import ResultWriter  # noqa: PLC0415
 
     if output.type == "vtx":
         return ResultWriter(region, output.file)

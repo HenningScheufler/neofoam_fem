@@ -202,7 +202,7 @@ Run this Python code in the case directory to supply the values.
 
 ```python
 from pathlib import Path
-from neofoam_fem.field_io import write_uniform
+from neofoam_fem.io.field_io import write_uniform
 
 write_uniform(Path("0/fieldData.vtkhdf"), {
     "T/internalField": 300, "T/xmin/value": 310,

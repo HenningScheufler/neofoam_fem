@@ -19,7 +19,7 @@ import numpy as np
 from dolfinx import mesh as dmesh
 from mpi4py import MPI
 
-from neofoam_fem.io import Box, GmshFile, Interval, MeshSpec, Rectangle
+from neofoam_fem.io.base import Box, GmshFile, Interval, MeshSpec, Rectangle
 
 __all__ = ["SolidMesh", "create_mesh", "read_msh", "step_to_msh", "tag_boundary"]
 

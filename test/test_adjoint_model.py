@@ -72,9 +72,9 @@ def test_without_its_file_there_is_no_adjoint(
 def test_its_file_alone_switches_the_adjoint_on(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from neofoam_fem.io import StressNorm  # noqa: PLC0415
-    from neofoam_fem.sensitivity import objective_gradient  # noqa: PLC0415
-    from neofoam_fem.solid import SolidRegion  # noqa: PLC0415
+    from neofoam_fem.io.base import StressNorm  # noqa: PLC0415
+    from neofoam_fem.optimization.sensitivity import objective_gradient  # noqa: PLC0415
+    from neofoam_fem.solid.region import SolidRegion  # noqa: PLC0415
 
     monkeypatch.chdir(_case(tmp_path, ADJOINT))
 

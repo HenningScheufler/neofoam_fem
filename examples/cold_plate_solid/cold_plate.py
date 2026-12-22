@@ -17,8 +17,7 @@ from typing import Optional
 import numpy as np
 from geometry import PlateGeometry, make_plate
 
-from neofoam_fem.discipline import solid_case
-from neofoam_fem.io import (
+from neofoam_fem.io.base import (
     ALUMINIUM,
     CoupledConduction,
     FixedComponents,
@@ -31,6 +30,7 @@ from neofoam_fem.io import (
     ThermalSettings,
     Var,
 )
+from neofoam_fem.optimization.discipline import solid_case
 
 HERE = Path(__file__).resolve().parent
 GEOMETRY = PlateGeometry()

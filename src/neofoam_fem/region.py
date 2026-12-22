@@ -28,7 +28,7 @@ port's rows are the patch dofs, padded to 3D: they are its face centres (the the
 Case files of a region ``<r>`` (``<r>`` empty for a single-region case)::
 
     system/controlDict.yaml        the case's time control (multiRun: also participants)
-    constant/<r>/solid.yaml        a :class:`neofoam_fem.io.SolidCase`
+    constant/<r>/solid.yaml        a :class:`neofoam_fem.io.base.SolidCase`
     system/<r>/adjoint.yaml        optional: objectives, gradients (:mod:`neofoam_fem.adjoint`)
     system/<r>/refinement.yaml     optional: a finer mesh where the stress peaks, and a rerun
                                    (:mod:`neofoam_fem.refinement`)
@@ -72,15 +72,15 @@ from neofoam_fem import adjoint as _adjoint  # noqa: F401  # registers the model
 from neofoam_fem import (
     postprocess as _postprocess,  # also registers the solid sources
 )
-from neofoam_fem.case_config import NumericsConfig, load_split_case, read_yaml
-from neofoam_fem.field_io import FieldIO
-from neofoam_fem.io import CoupledConduction, CoupledForce, SolidCase
+from neofoam_fem.algorithms.time_steps import TimePhase, next_step
+from neofoam_fem.coupling.thermoelastic import temperature_cell_centres
+from neofoam_fem.io.base import CoupledConduction, CoupledForce, SolidCase
+from neofoam_fem.io.case_config import NumericsConfig, load_split_case, read_yaml
+from neofoam_fem.io.field_io import FieldIO
 from neofoam_fem.models import solidFEMModel
 from neofoam_fem.refinement import RefinementConfig, refine_and_rerun  # registers the model
 from neofoam_fem.refinement import detect as refines
 from neofoam_fem.solid_model import SolidModel
-from neofoam_fem.solver.thermoelastic import temperature_cell_centres
-from neofoam_fem.time_steps import TimePhase, next_step
 
 __all__ = [
     "ControlDictConfig",
@@ -98,7 +98,7 @@ CASE_FILE = "solid.yaml"
 class ControlDictConfig(TimeControlConfig):  # type: ignore[misc]
     """``system/controlDict.yaml``: the case's time control (a multiRun case's
     ``participants`` are ignored). ``timeSteps`` gives different steps to the phases of a run
-    (:mod:`neofoam_fem.time_steps`); ``deltaT`` is then not used."""
+    (:mod:`neofoam_fem.algorithms.time_steps`); ``deltaT`` is then not used."""
 
     timeSteps: list[TimePhase] = []
     fieldIO: FieldIO | None = None

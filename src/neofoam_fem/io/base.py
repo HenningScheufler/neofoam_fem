@@ -329,7 +329,7 @@ class Box(Io):
 
 class GmshFile(Io):
     """A gmsh ``.msh`` file; patches are its named physical groups of dimension ``gdim - 1``
-    (from FreeCAD: export STEP, then :func:`neofoam_fem.mesh.step_to_msh`)."""
+    (from FreeCAD: export STEP, then :func:`neofoam_fem.mesh.solid_mesh.step_to_msh`)."""
 
     type: Literal["gmsh"] = "gmsh"
     path: Path
@@ -423,7 +423,7 @@ class VolumeFraction(Io):
 
 class Density(Io):
     """A material density per cell, the variable of a topology optimisation
-    (:mod:`neofoam_fem.density`). The stiffness is the material's times
+    (:mod:`neofoam_fem.solid.density`). The stiffness is the material's times
     ``min_stiffness + (1 - min_stiffness) * filtered^penalty``, the weight that times ``filtered``.
 
     ``file`` is a NumPy ``.npy`` array with one value in [0, 1] per cell; a relative path starts

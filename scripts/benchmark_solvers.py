@@ -5,10 +5,10 @@ from time import perf_counter
 import numpy as np
 from petsc4py import PETSc
 
-from neofoam_fem.io import SolidCase
+from neofoam_fem.io.base import SolidCase
 from neofoam_fem.linear_solvers import GinkgoSettings, PetscSettings
 from neofoam_fem.linear_solvers.ginkgo.fem import GinkgoPC
-from neofoam_fem.solid import _LU, SolidRegion
+from neofoam_fem.solid.region import _LU, SolidRegion
 
 if PETSc.COMM_WORLD.size != 1:
     raise RuntimeError("Run on one MPI rank")

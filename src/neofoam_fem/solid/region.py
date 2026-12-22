@@ -39,8 +39,8 @@ from dolfinx import mesh as dmesh
 from dolfinx.fem.petsc import LinearProblem, apply_lifting, assemble_vector, assign, set_bc
 from mpi4py import MPI
 
-from neofoam_fem.density import CellDensity
-from neofoam_fem.io import (
+from neofoam_fem.algorithms.time_steps import TimePhase, next_step
+from neofoam_fem.io.base import (
     Convection,
     CoupledConduction,
     CoupledForce,
@@ -57,9 +57,9 @@ from neofoam_fem.io import (
     Traction,
 )
 from neofoam_fem.linear_solvers import FemNumerics, LinearSolverSettings, PetscOptions
-from neofoam_fem.mapping import SurfaceMesh
-from neofoam_fem.mesh import SolidMesh, create_mesh
-from neofoam_fem.time_steps import TimePhase, next_step
+from neofoam_fem.mesh.mapping import SurfaceMesh
+from neofoam_fem.mesh.solid_mesh import SolidMesh, create_mesh
+from neofoam_fem.solid.density import CellDensity
 
 __all__ = [
     "MechanicalInterface",
@@ -268,7 +268,7 @@ def _patch_surface(
     V: fem.FunctionSpace, mesh: SolidMesh, patch: str, dofs: np.ndarray, degree: int
 ) -> SurfaceMesh:
     """The patch as a surface mesh over its interface dofs (P1 only): the target of a
-    :class:`~neofoam_fem.mapping.Projection`."""
+    :class:`~neofoam_fem.mesh.mapping.Projection`."""
     if degree != 1:
         raise ValueError("a patch surface needs degree 1 (vertex dofs)")
     position = {int(d): i for i, d in enumerate(dofs)}
@@ -589,13 +589,13 @@ class MechanicalProblem:
         self._problem: Optional[_StepProblem] = None
         if settings.contact:  # the contact solver assembles and solves on its own
             if settings.contact[0].method == "nitsche":
-                from neofoam_fem.contact_nitsche import NitscheContactSolver  # noqa: PLC0415
+                from neofoam_fem.solid.contact.nitsche import NitscheContactSolver  # noqa: PLC0415
 
                 self._contact = NitscheContactSolver(
                     self, settings.contact, settings.contact_iterations
                 )
             elif settings.contact[0].method == "flexibility":
-                from neofoam_fem.contact_flexibility import (  # noqa: PLC0415
+                from neofoam_fem.solid.contact.flexibility import (  # noqa: PLC0415
                     FlexibilityContactSolver,
                 )
 
@@ -603,7 +603,7 @@ class MechanicalProblem:
                     self, settings.contact, settings.contact_iterations
                 )
             else:
-                from neofoam_fem.contact import ContactSolver  # noqa: PLC0415
+                from neofoam_fem.solid.contact.penalty import ContactSolver  # noqa: PLC0415
 
                 self._contact = ContactSolver(self, settings.contact, settings.contact_iterations)
             return
@@ -837,7 +837,7 @@ class SolidRegion:
             mesh = create_mesh(spec, comm)
         contacts = case.mechanical.contact if case.mechanical else []
         if contacts and contacts[0].method == "nitsche":
-            from neofoam_fem.contact_nitsche import with_contact_ghosts  # noqa: PLC0415
+            from neofoam_fem.solid.contact.nitsche import with_contact_ghosts  # noqa: PLC0415
 
             mesh = with_contact_ghosts(mesh, contacts)
         self.mesh = mesh

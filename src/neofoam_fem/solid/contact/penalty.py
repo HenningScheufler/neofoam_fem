@@ -29,10 +29,10 @@ from dolfinx.fem.petsc import apply_lifting, assemble_matrix, assemble_vector, s
 from petsc4py import PETSc
 from scipy.spatial import cKDTree
 
-from neofoam_fem.io import Contact
+from neofoam_fem.io.base import Contact
 
 if TYPE_CHECKING:
-    from neofoam_fem.solid import MechanicalProblem
+    from neofoam_fem.solid.region import MechanicalProblem
 
 __all__ = ["ContactPairs", "ContactResult", "ContactSolver"]
 
@@ -215,7 +215,7 @@ class ContactSolver:
         apply_lifting(self._b, [self._a], bcs=[self._bcs])
         self._b.ghostUpdate(addv=PETSc.InsertMode.ADD, mode=PETSc.ScatterMode.REVERSE)  # type: ignore[arg-type]
         set_bc(self._b, self._bcs)
-        from neofoam_fem.solid import _AMG, _LU, _rigid_body_modes  # noqa: PLC0415
+        from neofoam_fem.solid.region import _AMG, _LU, _rigid_body_modes  # noqa: PLC0415
 
         self._ksp = PETSc.KSP().create(PETSc.COMM_SELF)
         prefix = f"nfm_contact_{id(self)}_"

@@ -22,7 +22,7 @@ pytest.importorskip("neofoam.postprocess", exc_type=ImportError)
 
 from neofoam.postprocess import Max, Mean, Pipeline, SurfIntegrate, VolIntegrate  # noqa: E402
 
-from neofoam_fem.io import (  # noqa: E402
+from neofoam_fem.io.base import (  # noqa: E402
     Box,
     Fixed,
     Material,
@@ -37,7 +37,7 @@ from neofoam_fem.postprocess import (  # noqa: E402
     SolidPatch,
     SolidReaction,
 )
-from neofoam_fem.solid import SolidRegion  # noqa: E402
+from neofoam_fem.solid.region import SolidRegion  # noqa: E402
 
 pytestmark = pytest.mark.neofoam
 

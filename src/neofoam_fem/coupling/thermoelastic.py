@@ -8,7 +8,7 @@ from neofoam.framework.coupling import Array, CellData, coupled
 if TYPE_CHECKING:
     from dolfinx import fem
 
-    from neofoam_fem.solid import SolidRegion
+    from neofoam_fem.solid.region import SolidRegion
 
 
 def _owned_cells(region: "SolidRegion") -> np.ndarray:

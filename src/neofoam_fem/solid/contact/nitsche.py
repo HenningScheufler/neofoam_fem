@@ -11,8 +11,8 @@ At a contact point with normal ``n`` the pressure is
 with ``g`` the current gap and ``sigma_n`` the stress of the body; unlike a penalty method this
 is consistent, so the penetration vanishes with the mesh size, not with ``gamma_h``.
 
-Small sliding, as in :mod:`neofoam_fem.contact`: the surfaces are searched once, in the
-reference configuration, and the unknown is the total displacement.
+Small sliding, as in :mod:`neofoam_fem.solid.contact.penalty`: the surfaces are searched once,
+in the reference configuration, and the unknown is the total displacement.
 
 In parallel each process also holds the cells of the opposite surface near its own contact
 facets (:func:`with_contact_ghosts`, applied when the region reads its mesh).
@@ -32,12 +32,12 @@ from dolfinx.graph import adjacencylist
 from mpi4py import MPI
 from petsc4py import PETSc
 
-from neofoam_fem.contact import REBUILD_FRACTION, ContactResult
-from neofoam_fem.io import Contact
+from neofoam_fem.io.base import Contact
+from neofoam_fem.solid.contact.penalty import REBUILD_FRACTION, ContactResult
 
 if TYPE_CHECKING:
-    from neofoam_fem.mesh import SolidMesh
-    from neofoam_fem.solid import MechanicalProblem
+    from neofoam_fem.mesh.solid_mesh import SolidMesh
+    from neofoam_fem.solid.region import MechanicalProblem
 
 __all__ = ["NitscheContactSolver", "with_contact_ghosts"]
 
@@ -74,7 +74,7 @@ def with_contact_ghosts(mesh: "SolidMesh", contacts: list[Contact]) -> "SolidMes
         return mesh
     from dolfinx_contact.parallel_mesh_ghosting import create_contact_mesh  # noqa: PLC0415
 
-    from neofoam_fem.mesh import SolidMesh  # noqa: PLC0415
+    from neofoam_fem.mesh.solid_mesh import SolidMesh  # noqa: PLC0415
 
     tdim = msh.topology.dim
     names = list(dict.fromkeys(p for c in contacts for p in (c.slave, c.master)))
@@ -186,7 +186,7 @@ class NitscheContactSolver:
             PETSc.IntType
         )
 
-        from neofoam_fem.solid import _AMG, _LU, _rigid_body_modes  # noqa: PLC0415
+        from neofoam_fem.solid.region import _AMG, _LU, _rigid_body_modes  # noqa: PLC0415
 
         self._iterative = problem.settings.linear_solver == "iterative"
         self._A = self._contact.create_matrix(self._a)

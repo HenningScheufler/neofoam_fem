@@ -10,7 +10,7 @@ solver does no adjoint work. Example::
       - {name: material, type: volume_fraction}  # needs mechanical.density in solid.yaml
 
 At every write time, directly behind the solve, it solves one adjoint problem per entry
-(:mod:`neofoam_fem.sensitivity`) and writes ``results/<region>/gradients/<name>.npz``:
+(:mod:`neofoam_fem.optimization.sensitivity`) and writes ``results/<region>/gradients/<name>.npz``:
 
 * ``value`` -- the objective;
 * ``nodes`` -- its change per metre each mesh node moves, a row per node in the mesh file's order;
@@ -34,8 +34,8 @@ from neofoam.framework.model import ModelSpec
 from neofoam.io import YAML, BaseConfig, IOStrategy, region_file
 from pydantic import Field, model_validator
 
-from neofoam_fem.case_config import read_yaml
-from neofoam_fem.io import Compliance, Io, StressNorm, VolumeFraction
+from neofoam_fem.io.base import Compliance, Io, StressNorm, VolumeFraction
+from neofoam_fem.io.case_config import read_yaml
 from neofoam_fem.models import solidFEMModel
 from neofoam_fem.solid_model import SolidModel
 
@@ -85,7 +85,7 @@ class Gradients:
     Raises at once, before the solve, for a patch or a problem it does not support."""
 
     def __init__(self, region: Any, entries: list[Entry]) -> None:
-        from neofoam_fem.sensitivity import check  # dolfinx only here  # noqa: PLC0415
+        from neofoam_fem.optimization.sensitivity import check  # dolfinx only here  # noqa: PLC0415
 
         for entry in entries:
             check(region.mechanical, entry)
@@ -98,13 +98,13 @@ class Gradients:
 
     def value(self, name: str) -> float:
         """The objective for the current solution, without an adjoint solve."""
-        from neofoam_fem.sensitivity import objective_value  # noqa: PLC0415
+        from neofoam_fem.optimization.sensitivity import objective_value  # noqa: PLC0415
 
         return objective_value(self._region.mechanical, self._entry(name))
 
     def compute(self, name: str) -> tuple[float, dict[str, np.ndarray]]:
         """The objective and its gradients by what they are taken, for the current solution."""
-        from neofoam_fem.sensitivity import objective_gradient  # noqa: PLC0415
+        from neofoam_fem.optimization.sensitivity import objective_gradient  # noqa: PLC0415
 
         return objective_gradient(self._region.mechanical, self._entry(name))
 

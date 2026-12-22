@@ -19,7 +19,7 @@ pytest.importorskip("dolfinx")
 pytest.importorskip("neofoam.framework.coupling", reason="needs neofoam", exc_type=ImportError)
 gmsh = pytest.importorskip("gmsh")
 
-from neofoam_fem.mesh import read_msh, step_to_msh  # noqa: E402
+from neofoam_fem.mesh.solid_mesh import read_msh, step_to_msh  # noqa: E402
 
 pytestmark = pytest.mark.neofoam
 

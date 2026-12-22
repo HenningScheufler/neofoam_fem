@@ -25,13 +25,13 @@ if TYPE_CHECKING:
 def _solve(args: argparse.Namespace) -> None:
     import yaml  # noqa: PLC0415
 
-    from neofoam_fem.io import SolidCase  # noqa: PLC0415
-    from neofoam_fem.solid import ResultWriter, SolidRegion  # noqa: PLC0415
+    from neofoam_fem.io.base import SolidCase  # noqa: PLC0415
+    from neofoam_fem.solid.region import ResultWriter, SolidRegion  # noqa: PLC0415
 
     path = Path(args.case)
     if path.is_dir():
-        from neofoam_fem.case_config import load_split_case, read_yaml  # noqa: PLC0415
-        from neofoam_fem.time_steps import TimePhase  # noqa: PLC0415
+        from neofoam_fem.algorithms.time_steps import TimePhase  # noqa: PLC0415
+        from neofoam_fem.io.case_config import load_split_case, read_yaml  # noqa: PLC0415
 
         case = load_split_case(path)
         control = read_yaml(path / "system/controlDict.yaml")
@@ -108,11 +108,11 @@ def main(argv: list[str] | None = None) -> None:
     if args.command == "solve":
         _solve(args)
     elif args.command == "schema":
-        from neofoam_fem.io import SolidCase  # noqa: PLC0415
+        from neofoam_fem.io.base import SolidCase  # noqa: PLC0415
 
         print(json.dumps(SolidCase.model_json_schema(), indent=2))
     elif args.command == "step-to-msh":
-        from neofoam_fem.mesh import step_to_msh  # noqa: PLC0415
+        from neofoam_fem.mesh.solid_mesh import step_to_msh  # noqa: PLC0415
 
         patches = dict(_patch_selector(p) for p in args.patch)
         step_to_msh(args.step, args.msh, args.size, patches, args.scale, args.order)  # type: ignore[arg-type]

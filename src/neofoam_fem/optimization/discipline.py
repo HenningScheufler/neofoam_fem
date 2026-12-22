@@ -1,11 +1,11 @@
 """``@solid_case``: turn a function that describes a solid case into a GEMSEO discipline
 (the counterpart of ``neofoam_mdao.discipline.neofoam_case`` for the dolfinx solid).
 
-The decorated function maps an input model (:class:`neofoam_fem.io.Io`, with limits
-and units) to a :class:`~neofoam_fem.io.SolidCase`; an optional reader, registered with
+The decorated function maps an input model (:class:`neofoam_fem.io.base.Io`, with limits
+and units) to a :class:`~neofoam_fem.io.base.SolidCase`; an optional reader, registered with
 ``@<case>.qoi`` as ``read(region, inputs)``, turns the solved region into the output model
 (default: the fields of ``outputs`` taken from the region's
-:class:`~neofoam_fem.io.SolidResult`). ``@<case>.setup`` registers ``prepare(region,
+:class:`~neofoam_fem.io.base.SolidResult`). ``@<case>.setup`` registers ``prepare(region,
 inputs)``, run before the solve (e.g. mapped CFD data on a coupled patch)::
 
     class Plate(Io):
@@ -48,12 +48,12 @@ from typing import TYPE_CHECKING, Any, Optional, Union
 
 from pydantic import BaseModel, ValidationError
 
-from neofoam_fem.io import SolidCase, SolidResult
+from neofoam_fem.io.base import SolidCase, SolidResult
 
 if TYPE_CHECKING:
     from gemseo.core.discipline import Discipline
 
-    from neofoam_fem.solid import SolidRegion
+    from neofoam_fem.solid.region import SolidRegion
 
 __all__ = ["CaseFailedError", "SolidCaseFunction", "solid_case"]
 
@@ -145,7 +145,7 @@ class SolidCaseFunction:
     def _evaluate_isolated(
         self, values: Mapping[str, float], run_dir: Optional[Path]
     ) -> dict[str, float]:
-        """Solve in a fresh ``python -m neofoam_fem._evaluate`` process."""
+        """Solve in a fresh ``python -m neofoam_fem.optimization._evaluate`` process."""
         if run_dir is None:
             run_dir = Path(tempfile.mkdtemp(prefix=f"{self.name}-"))
         finished, failed = run_dir / "outputs.json", run_dir / "failed"
@@ -158,7 +158,7 @@ class SolidCaseFunction:
         command = [
             sys.executable,
             "-m",
-            "neofoam_fem._evaluate",
+            "neofoam_fem.optimization._evaluate",
             str(self.source_file),
             self.name,
             str(run_dir),
@@ -173,7 +173,7 @@ class SolidCaseFunction:
         return dict(json.loads(finished.read_text()))
 
     def _solve(self, values: Mapping[str, float]) -> dict[str, float]:
-        from neofoam_fem.solid import SolidRegion  # noqa: PLC0415
+        from neofoam_fem.solid.region import SolidRegion  # noqa: PLC0415
 
         where = f"case {self.name!r} at {dict(values)}"
         try:
@@ -216,7 +216,7 @@ def solid_case(
     run_root: Optional[Union[Path, str]] = None,
     isolate: bool = True,
 ) -> Callable[[Callable[[Any], SolidCase]], SolidCaseFunction]:
-    """Declare a solid case: inputs and outputs as :class:`~neofoam_fem.io.Io` models.
+    """Declare a solid case: inputs and outputs as :class:`~neofoam_fem.io.base.Io` models.
 
     ``isolate``: each evaluation in a fresh process (default; the case must live in an
     importable file), else in this process."""

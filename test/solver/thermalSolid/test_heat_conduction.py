@@ -10,7 +10,7 @@ import pytest
 
 pytest.importorskip("dolfinx")
 
-from neofoam_fem.io import (  # noqa: E402
+from neofoam_fem.io.base import (  # noqa: E402
     Convection,
     FixedTemperature,
     HeatFlux,
@@ -20,7 +20,7 @@ from neofoam_fem.io import (  # noqa: E402
     SolidCase,
     ThermalSettings,
 )
-from neofoam_fem.solid import SolidRegion  # noqa: E402
+from neofoam_fem.solid.region import SolidRegion  # noqa: E402
 
 STEEL = Material(k=50.0, rho=7800.0, cp=500.0)
 

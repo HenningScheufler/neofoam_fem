@@ -17,7 +17,8 @@ from pydantic import ValidationError
 pytest.importorskip("dolfinx")
 pytest.importorskip("neofoam.postprocess", exc_type=ImportError)
 
-from neofoam_fem.io import (  # noqa: E402
+from neofoam_fem.algorithms.time_steps import TimePhase, next_step  # noqa: E402
+from neofoam_fem.io.base import (  # noqa: E402
     Box,
     HeatFlux,
     Interval,
@@ -28,8 +29,7 @@ from neofoam_fem.io import (  # noqa: E402
     TimeFactor,
 )
 from neofoam_fem.postprocess import SolidSurface  # noqa: E402
-from neofoam_fem.solid import SolidRegion  # noqa: E402
-from neofoam_fem.time_steps import TimePhase, next_step  # noqa: E402
+from neofoam_fem.solid.region import SolidRegion  # noqa: E402
 
 IRON = Material(E=110e9, nu=0.26, alpha=11e-6, k=50.0, rho=7200.0, cp=500.0)
 RHO_CP = IRON.rho * IRON.cp
