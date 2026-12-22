@@ -18,9 +18,9 @@ for variable in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "
 import numpy as np  # noqa: E402
 from petsc4py import PETSc  # noqa: E402
 
-from neofoam_fem._ginkgo import GinkgoPC  # noqa: E402
 from neofoam_fem.io import SolidCase  # noqa: E402
-from neofoam_fem.numerics import Gamg, GinkgoSettings  # noqa: E402
+from neofoam_fem.linear_solvers import Gamg, GinkgoSettings  # noqa: E402
+from neofoam_fem.linear_solvers.ginkgo.fem import GinkgoPC  # noqa: E402
 from neofoam_fem.solid import SolidRegion  # noqa: E402
 
 

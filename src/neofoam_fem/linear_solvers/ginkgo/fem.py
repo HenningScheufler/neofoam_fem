@@ -4,7 +4,8 @@ import numpy as np
 from mpi4py import MPI
 from petsc4py import PETSc
 
-from neofoam_fem.numerics import GinkgoSettings, Jacobi, Multigrid
+from neofoam_fem.linear_solvers.ginkgo.preconditioners import Jacobi, Multigrid
+from neofoam_fem.linear_solvers.ginkgo.solvers import GinkgoSettings
 
 
 class GinkgoPC:

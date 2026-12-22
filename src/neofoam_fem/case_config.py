@@ -10,7 +10,7 @@ from pydantic import AliasChoices, Field
 
 from neofoam_fem.field_io import FieldIO, UniformData
 from neofoam_fem.io import Io, MechanicalBC, SolidCase, ThermalBC, TimeFactor
-from neofoam_fem.numerics import FemNumerics
+from neofoam_fem.linear_solvers import FemNumerics
 
 PetscValue = str | int | float | bool
 

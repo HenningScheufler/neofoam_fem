@@ -56,9 +56,9 @@ from neofoam_fem.io import (
     SolidResult,
     Traction,
 )
+from neofoam_fem.linear_solvers import FemNumerics, LinearSolverSettings, PetscOptions
 from neofoam_fem.mapping import SurfaceMesh
 from neofoam_fem.mesh import SolidMesh, create_mesh
-from neofoam_fem.numerics import FemNumerics, LinearSolverSettings, PetscOptions
 from neofoam_fem.time_steps import TimePhase, next_step
 
 __all__ = [
@@ -141,7 +141,7 @@ def _linear_problem(
             petsc_options=settings.options(petsc_options),
         )
 
-    from neofoam_fem._ginkgo import GinkgoPC  # noqa: PLC0415
+    from neofoam_fem.linear_solvers.ginkgo.fem import GinkgoPC  # noqa: PLC0415
 
     context = GinkgoPC(settings, u.function_space.mesh.comm)
     problem = _StepProblem(

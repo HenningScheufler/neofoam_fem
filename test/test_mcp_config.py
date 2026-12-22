@@ -81,7 +81,7 @@ def test_mcp_writes_a_gmsh_case(tmp_path: Path) -> None:
 def test_mcp_fem_numerics(tmp_path: Path) -> None:
     from neofoam.mcp import tools  # noqa: PLC0415
 
-    from neofoam_fem.numerics import FemNumerics  # noqa: PLC0415
+    from neofoam_fem.linear_solvers import FemNumerics  # noqa: PLC0415
 
     solver = _solver()
     key = "fem_numerics_config"
@@ -117,7 +117,7 @@ def test_mcp_solver_options_share_split_case_numerics(tmp_path: Path) -> None:
 
     from neofoam.mcp import tools  # noqa: PLC0415
 
-    from neofoam_fem.numerics import FemNumerics, GinkgoSettings  # noqa: PLC0415
+    from neofoam_fem.linear_solvers import FemNumerics, GinkgoSettings  # noqa: PLC0415
     from neofoam_fem.region import load_case  # noqa: PLC0415
 
     example = Path(__file__).resolve().parents[1] / "examples/thermal_plate"
