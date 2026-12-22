@@ -91,6 +91,7 @@ class ThermalProblem:
                 a += self.coupled_h * T * v * ds(tag)
                 L += self.coupled_h * self.coupled_T_sink * v * ds(tag)
                 self._flux_forms[name] = self.coupled_h * (self.coupled_T_sink - self.T) * ds(tag)
+        self.a, self.L = a, L
         self._problem = linear_problem(
             a,
             L,

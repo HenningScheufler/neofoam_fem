@@ -36,9 +36,9 @@ Run `pixi run type-check` for strict mypy on `src/`. Pre-commit and CI run the s
 | `solid` | `SolidRegion`: `ThermalProblem` (Lagrange P_k, backward Euler or steady), `MechanicalProblem` (vector P_k; 3D, plane strain/stress; quasi-static or generalized-alpha dynamics; LU or CG+GAMG with rigid body near-null space), `von_mises()`, coupling views `ThermalInterface`/`MechanicalInterface`, `ResultWriter` (VTX) |
 | `mapping` | `NearestNeighbour` (the stack's mapping), `Projection` (lumped L2 projection of face data onto P1 patch nodes, conservative), `conservative_forces`, `SurfaceMesh` |
 | `density` | a material density per cell for topology optimisation, `mechanical.density` in `solid.yaml` (`file`, `penalty`, `min_stiffness`, `filter_radius`): SIMP stiffness and density filter; also on several processes (`mpirun -n 4 neofoam solver elasticsolid`, with `linear_solver: iterative` for large meshes) |
-| `sensitivity` | how an objective (peak stress on a patch, compliance, volume fraction) changes with every mesh node and every cell's density, by automatic differentiation and one adjoint solve |
-| `adjoint` | the optional model that runs it in `elasticSolid`: switched on by the list `gradients:` of `system/<region>/adjoint.yaml`, each entry written to `results/<region>/gradients/<name>.npz` (`value`, `nodes`, `density`); the table source `solidObjective` gives its value |
-| `refinement` | the optional model switched on by `system/<region>/refinement.yaml`: solve, remesh the CAD file finer where the stress on a patch peaks, keep the patches, solve again until the peak settles; `refinement/report.json` |
+| `sensitivity` | how an objective (peak stress on a patch, compliance, volume fraction) changes with every mesh node and every cell's density, by automatic differentiation and one adjoint solve; `thermal_sensitivity` does it for the mean and the highest temperature, also by the heat source and the heat fluxes |
+| `adjoint` | the optional model that runs it in `elasticSolid` and `thermalSolid`: switched on by the list `gradients:` of `system/<region>/adjoint.yaml`, each entry written to `results/<region>/gradients/<name>.npz` (`value`, `nodes`, `density` or `source` and `heat_flux/<patch>`); the table source `solidObjective` gives its value |
+| `refinement` | the optional model switched on by `system/<region>/refinement.yaml`: solve, remesh the CAD file finer where the stress (`elasticSolid`) or the heat flux (`thermalSolid`) on a patch peaks, keep the patches, solve again until the peak settles; `refinement/report.json` |
 | `models` | the optional model families; NeoFOAM detects, builds and injects them from the case files |
 | `region` | the shared NeoFOAM region lifecycle and patch ports |
 | `plugin`, `solver`, `cli` | entry points, `neofoam-fem` CLI |
@@ -91,7 +91,11 @@ or `system/<region>/adjoint.yaml` for a named region.
 - `elasticSolid` accepts a `gradients` list of named `stress_norm`, `compliance`,
   or `volume_fraction` objectives. The result files contain the objective and
   its supported mesh-node and material-density derivatives.
-- `thermalSolid`, and `elasticSolid` with a `thermal` block, accept
+- `thermalSolid` accepts a `gradients` list of named `mean_temperature` or
+  `temperature_norm` objectives (the smooth highest temperature on a patch). The
+  result files contain the derivatives by the mesh nodes, the heat source and
+  every prescribed heat flux.
+- `thermalSolid`, and `elasticSolid` with a `thermal` block, also accept
   `objective: mean_temperature` and an optional `heat_flux_patches` list. For steady heat conduction with a temperature
   reference, it computes derivatives with respect to the uniform volumetric
   source and the selected prescribed heat fluxes. The thermal adjoint requires
@@ -130,6 +134,8 @@ oversubscribed the cores in coupled runs: 2 min 21 s vs 44 s).
 | flux falling to zero and repeating, steps 0.25 s / 4 s | heat put in per stop | 1e-6 relative, on 1 and 4 processes |
 | heated slab held sideways, stress at the surface (`solidSurface`) | `-E alpha (T - T_ref) / (1 - nu)` | 1.3 MPa of 270 MPa, falls with the square of the cell size |
 | refinement, plate with a hole in tension | Kirsch, `3 sigma` | 5 %; patches kept, hole nodes on the cylinder, 1 = 4 processes |
+| refinement in `thermalSolid`, heat past an insulated hole | potential flow, `2 q` | 5 %; patches and heat flow kept |
+| gradients of a temperature by nodes, source, heat flux | central differences | < 1e-5 relative |
 | refinement, clamped next to the hole | grows with every mesh | reported as a warning |
 | free thermal expansion (3D) | `u = alpha dT x`, sigma = 0 | 1e-12 m, vm < 1e-6 E alpha dT |
 | axially restrained bar (3D; 2D plane stress/strain) | `sigma = -E alpha dT` (`/(1-nu)` plane strain) | 1e-9 relative |

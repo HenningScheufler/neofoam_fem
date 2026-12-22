@@ -3,7 +3,7 @@
 from .thermalSolidModel import thermalSolidModel
 
 # isort: split
-# imported for its registration in thermalSolidModel
-from . import thermal_adjoint
+# imported for their registration in thermalSolidModel, in this order
+from . import adjoint, refinement, thermal_adjoint
 
-__all__ = ["thermalSolidModel", "thermal_adjoint"]
+__all__ = ["adjoint", "refinement", "thermalSolidModel", "thermal_adjoint"]

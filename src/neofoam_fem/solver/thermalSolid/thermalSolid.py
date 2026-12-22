@@ -17,13 +17,16 @@ Case files of a region ``<r>`` (``<r>`` empty for a single-region case)::
 
     system/controlDict.yaml        the case's time control (multiRun: also participants)
     constant/<r>/solid.yaml        mesh, materials and the ``thermal`` settings
-    system/<r>/adjoint.yaml        optional: gradients of the mean temperature
-                                   (``models/thermal_adjoint.py``)
+    system/<r>/adjoint.yaml        optional: objectives, gradients (``models/adjoint.py``) or
+                                   the mean temperature's (``models/thermal_adjoint.py``)
+    system/<r>/refinement.yaml     optional: a finer mesh where the heat flux peaks, and a rerun;
+                                   not in a coupled case (``models/refinement.py``)
 
 Results go to ``results/<r>/solid.vtkhdf`` (T). For the thermal stress on the same mesh, use
 ``elasticSolid`` with a ``thermal`` block.
 """
 
+from pathlib import Path
 from typing import Any, Optional
 
 from neofoam.algorithms.solution_loop.solution_loop import SolutionLoopPredicate
@@ -46,6 +49,8 @@ from neofoam_fem.solver.thermalSolid.configs import (
 )
 from neofoam_fem.solver.thermalSolid.create_fields import create_fields
 from neofoam_fem.solver.thermalSolid.models import thermalSolidModel
+from neofoam_fem.solver.thermalSolid.models.refinement import RefinementConfig, refine_and_rerun
+from neofoam_fem.solver.thermalSolid.models.refinement import detect as refines
 from neofoam_fem.solver.thermalSolid.solver_spec import thermalSolid
 
 thermalSolid.config(ControlDictConfig)
@@ -59,6 +64,8 @@ thermalSolid.on_instantiate = _mpi.start
 @thermalSolid.initializer  # type: ignore[misc]
 def initialize(self: Any) -> Context:
     """Initialize the runtime's region (the whole case when it has none) and its ports."""
+    if self.coupling is not None and refines(Path("."), self.region or "region0"):
+        raise ValueError("thermalSolid: refinement.yaml does not work in a coupled case")
     init = create_fields(self.region)
     ctx = init.run()
     _mpi.release_at_exit(ctx)
@@ -140,10 +147,18 @@ def write_output(self: Any, ctx: Context) -> None:
 
 def run(region: Optional[str] = None) -> Context:
     """Run one region and close its output when the solver finishes."""
-    try:
-        ctx = thermalSolid.instantiate(region=region, mesh_region=region or "region0").run()
+    mesh_region = region or "region0"
+
+    def solve() -> Context:
+        ctx = thermalSolid.instantiate(region=region, mesh_region=mesh_region).run()
         ctx.models["solid"].close_output()
         return ctx
+
+    try:
+        if refines(Path("."), mesh_region):
+            config = RefinementConfig.load(case_dir=Path("."), mesh_region=mesh_region)
+            return refine_and_rerun(config, solve, mesh_region)
+        return solve()
     except Exception:
         _mpi.abort_if_parallel()
         raise
