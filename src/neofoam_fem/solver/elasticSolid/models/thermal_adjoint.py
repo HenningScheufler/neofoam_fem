@@ -18,7 +18,7 @@ from neofoam_fem.solid_model import SolidModel
 from neofoam_fem.solver.elasticSolid.models import elasticSolidModel
 
 if TYPE_CHECKING:
-    from neofoam_fem.solid.region import ThermalProblem
+    from neofoam_fem.solid.thermal import ThermalProblem
 
 CONFIG_FILE = "system/adjoint.yaml"
 

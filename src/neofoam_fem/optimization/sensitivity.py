@@ -22,7 +22,8 @@ from neofoam_fem.fields.bc import CoupledForce, Displacement
 from neofoam_fem.optimization.objectives import Compliance, StressNorm, VolumeFraction
 
 if TYPE_CHECKING:
-    from neofoam_fem.solid.region import MechanicalProblem, SolidRegion
+    from neofoam_fem.solid.mechanical import MechanicalProblem
+    from neofoam_fem.solid.region import SolidRegion
 
 __all__ = ["check", "objective_gradient", "objective_value"]
 

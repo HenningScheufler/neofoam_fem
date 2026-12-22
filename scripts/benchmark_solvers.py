@@ -7,8 +7,9 @@ from petsc4py import PETSc
 
 from neofoam_fem.linear_solvers import GinkgoSettings, PetscSettings
 from neofoam_fem.linear_solvers.ginkgo.fem import GinkgoPC
+from neofoam_fem.linear_solvers.petsc.fem import LU
 from neofoam_fem.solid.configs import SolidCase
-from neofoam_fem.solid.region import _LU, SolidRegion
+from neofoam_fem.solid.region import SolidRegion
 
 if PETSc.COMM_WORLD.size != 1:
     raise RuntimeError("Run on one MPI rank")
@@ -58,7 +59,7 @@ for method, pc in [
                 k.pc.setType("python")
                 k.pc.setPythonContext(GinkgoPC(settings, A.comm.tompi4py()))
             else:
-                opts = settings.options(_LU)
+                opts = settings.options(LU)
                 k.setType(opts["ksp_type"])
                 k.pc.setType(opts["pc_type"])
                 k.setTolerances(rtol=settings.rtol, max_it=settings.max_iterations)

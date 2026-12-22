@@ -40,7 +40,7 @@ from neofoam_fem.solid.configs import Contact
 from neofoam_fem.solid.contact.penalty import ContactResult
 
 if TYPE_CHECKING:
-    from neofoam_fem.solid.region import MechanicalProblem
+    from neofoam_fem.solid.mechanical import MechanicalProblem
 
 __all__ = ["FlexibilityContactSolver", "solve_contact"]
 

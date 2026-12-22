@@ -16,7 +16,8 @@ import numpy as np
 from cold_plate import PlateDesign, h_correlation, plate_case, qoi, set_channel_robin
 
 from neofoam_fem.mesh.mapping import NearestNeighbour
-from neofoam_fem.solid.region import ResultWriter, SolidRegion
+from neofoam_fem.solid.region import SolidRegion
+from neofoam_fem.solid.writer import ResultWriter
 
 HERE = Path(__file__).resolve().parent
 

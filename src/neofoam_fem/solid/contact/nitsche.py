@@ -37,7 +37,7 @@ from neofoam_fem.solid.contact.penalty import REBUILD_FRACTION, ContactResult
 
 if TYPE_CHECKING:
     from neofoam_fem.mesh.solid_mesh import SolidMesh
-    from neofoam_fem.solid.region import MechanicalProblem
+    from neofoam_fem.solid.mechanical import MechanicalProblem
 
 __all__ = ["NitscheContactSolver", "with_contact_ghosts"]
 
@@ -186,12 +186,12 @@ class NitscheContactSolver:
             PETSc.IntType
         )
 
-        from neofoam_fem.solid.region import _AMG, _LU, _rigid_body_modes  # noqa: PLC0415
+        from neofoam_fem.linear_solvers.petsc.fem import AMG, LU, rigid_body_modes  # noqa: PLC0415
 
         self._iterative = problem.settings.linear_solver == "iterative"
         self._A = self._contact.create_matrix(self._a)
         if self._iterative:
-            self._A.setNearNullSpace(_rigid_body_modes(V))
+            self._A.setNearNullSpace(rigid_body_modes(V))
         self._linear_solvers = []
         # a Newton step with few closed points can be indefinite, where CG breaks down: GMRES next
         # (the friction terms are not symmetric: GMRES only)
@@ -201,7 +201,7 @@ class NitscheContactSolver:
             prefix = f"nfm_nitsche_{id(self)}_{method}_"
             ksp.setOptionsPrefix(prefix)
             options = PETSc.Options()
-            settings = dict(_AMG if self._iterative else _LU)
+            settings = dict(AMG if self._iterative else LU)
             if self._iterative:
                 settings |= {"ksp_type": method, "ksp_rtol": KRYLOV_RTOL}
                 settings |= {"ksp_gmres_restart": 200, "ksp_error_if_not_converged": False}

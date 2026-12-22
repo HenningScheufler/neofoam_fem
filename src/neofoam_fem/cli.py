@@ -19,14 +19,15 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 if TYPE_CHECKING:
-    from neofoam_fem.solid_model import _VtkHdfOutput
+    from neofoam_fem.solid.writer import VtkHdfOutput
 
 
 def _solve(args: argparse.Namespace) -> None:
     import yaml  # noqa: PLC0415
 
     from neofoam_fem.solid.configs import SolidCase  # noqa: PLC0415
-    from neofoam_fem.solid.region import ResultWriter, SolidRegion  # noqa: PLC0415
+    from neofoam_fem.solid.region import SolidRegion  # noqa: PLC0415
+    from neofoam_fem.solid.writer import ResultWriter  # noqa: PLC0415
 
     path = Path(args.case)
     if path.is_dir():
@@ -48,11 +49,11 @@ def _solve(args: argparse.Namespace) -> None:
         steps = None
         root = path.parent
     region = SolidRegion(case, case_dir=root.resolve())
-    writer: ResultWriter | _VtkHdfOutput | None = (
+    writer: ResultWriter | VtkHdfOutput | None = (
         ResultWriter(region, Path(args.out)) if args.out else None
     )
     if path.is_dir() and not args.out:
-        from neofoam_fem.solid_model import make_writer, output_config  # noqa: PLC0415
+        from neofoam_fem.solid.writer import make_writer, output_config  # noqa: PLC0415
 
         output = output_config(control, root)
         if output:
