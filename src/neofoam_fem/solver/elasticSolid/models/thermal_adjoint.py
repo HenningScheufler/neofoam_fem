@@ -14,8 +14,8 @@ from pydantic import Field
 
 from neofoam_fem.fields.bc import Convection, CoupledConduction, FixedTemperature, HeatFlux
 from neofoam_fem.io.case_config import read_yaml
-from neofoam_fem.solid_model import SolidModel
-from neofoam_fem.solver.elasticSolid.models import elasticSolidModel
+from neofoam_fem.solver.elasticSolid.models.elasticSolidModel import elasticSolidModel
+from neofoam_fem.solver.elasticSolid.models.solid import SolidModel
 
 if TYPE_CHECKING:
     from neofoam_fem.solid.thermal import ThermalProblem

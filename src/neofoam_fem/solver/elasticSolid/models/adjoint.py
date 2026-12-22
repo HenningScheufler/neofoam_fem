@@ -1,5 +1,5 @@
 # NB: no ``from __future__ import annotations``: NeoFOAM injects by the live annotations.
-"""``adjoint``: the optional model of ``solidFEM`` that writes named objectives' gradients.
+"""``adjoint``: the optional model of ``elasticSolid`` that writes named objectives' gradients.
 
 The file ``system/<region>/adjoint.yaml`` switches it on; without it, or with an empty list, the
 solver does no adjoint work. Example::
@@ -36,9 +36,9 @@ from pydantic import Field, model_validator
 
 from neofoam_fem.io.base import Io
 from neofoam_fem.io.case_config import read_yaml
-from neofoam_fem.models import solidFEMModel
 from neofoam_fem.optimization.objectives import Compliance, StressNorm, VolumeFraction
-from neofoam_fem.solid_model import SolidModel
+from neofoam_fem.solver.elasticSolid.models.elasticSolidModel import elasticSolidModel
+from neofoam_fem.solver.elasticSolid.models.solid import SolidModel
 
 __all__ = ["AdjointConfig", "Gradients", "adjoint"]
 
@@ -116,7 +116,7 @@ class Gradients:
             raise KeyError(f"no gradient {name!r}; adjoint.yaml has {self.names}") from None
 
 
-adjoint = ModelSpec("adjoint").register_with(solidFEMModel).labeled("Gradients (adjoint)")
+adjoint = ModelSpec("adjoint").register_with(elasticSolidModel).labeled("Gradients (adjoint)")
 adjoint.config(AdjointConfig)
 
 

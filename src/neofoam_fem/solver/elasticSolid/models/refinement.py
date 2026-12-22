@@ -47,8 +47,8 @@ from neofoam.io import YAML, BaseConfig, IOStrategy, region_file
 from pydantic import Field
 
 from neofoam_fem.io.base import Var
-from neofoam_fem.models import solidFEMModel
-from neofoam_fem.solid_model import SolidModel
+from neofoam_fem.solver.elasticSolid.models.elasticSolidModel import elasticSolidModel
+from neofoam_fem.solver.elasticSolid.models.solid import SolidModel
 
 __all__ = ["PeakStress", "RefinementConfig", "refine_and_rerun", "refinement"]
 
@@ -168,7 +168,7 @@ def _edges(corners: np.ndarray) -> np.ndarray:
     return np.linalg.norm(corners[:, a] - corners[:, b], axis=2).mean(axis=1)  # type: ignore[no-any-return]
 
 
-refinement = ModelSpec("refinement").register_with(solidFEMModel)
+refinement = ModelSpec("refinement").register_with(elasticSolidModel)
 refinement.labeled("Refinement where the stress peaks")
 refinement.config(RefinementConfig)
 
@@ -279,7 +279,7 @@ def refine_and_rerun(
 
 def _checked_mesh(solid_file: Path, mesh_region: str) -> Any:
     from neofoam_fem.mesh.configs import GmshFile  # noqa: PLC0415
-    from neofoam_fem.region import load_case  # noqa: PLC0415
+    from neofoam_fem.solver.elasticSolid.configs import load_case  # noqa: PLC0415
 
     region = None if mesh_region == "region0" else mesh_region
     spec = load_case(Path("."), region).mesh

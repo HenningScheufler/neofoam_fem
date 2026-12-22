@@ -16,8 +16,9 @@ from pydantic import ValidationError
 pytest.importorskip("dolfinx")
 pytest.importorskip("neofoam.framework.coupling", reason="needs neofoam", exc_type=ImportError)
 
-from neofoam_fem.region import load_case, solidFEM  # noqa: E402
-from neofoam_fem.region import run as run_solver  # noqa: E402
+from neofoam_fem.solver.elasticSolid import elasticSolid  # noqa: E402
+from neofoam_fem.solver.elasticSolid import run as run_solver  # noqa: E402
+from neofoam_fem.solver.elasticSolid.configs import load_case  # noqa: E402
 
 pytestmark = pytest.mark.neofoam
 
@@ -131,7 +132,7 @@ def test_the_adjoint_runs_directly_behind_the_solve(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.chdir(_case(tmp_path, ADJOINT))
-    runtime = solidFEM.instantiate()
+    runtime = elasticSolid.instantiate()
 
     operations = runtime.resolve_operations(runtime.initialize())
 
@@ -174,7 +175,7 @@ def test_another_model_gets_the_adjoint_injected(
     from neofoam.framework.annotations import Model  # noqa: PLC0415
     from neofoam.framework.dependency_resolver import DependencyResolver  # noqa: PLC0415
 
-    from neofoam_fem.adjoint import Gradients  # noqa: PLC0415
+    from neofoam_fem.solver.elasticSolid.models.adjoint import Gradients  # noqa: PLC0415
 
     def consumer(gradients: Model[Gradients]) -> None: ...
 
@@ -204,7 +205,7 @@ def test_a_wrong_file_is_refused(
     monkeypatch.chdir(_case(tmp_path, {"gradients": gradients}))
 
     with pytest.raises(ValidationError):
-        solidFEM.instantiate().initialize()
+        elasticSolid.instantiate().initialize()
 
 
 COUPLED = {"patches": {"xmin": {"type": "fixed"}, "xmax": {"type": "coupledForce"}}}
@@ -226,7 +227,7 @@ def test_an_unsupported_case_is_refused_before_the_solve(
     monkeypatch.chdir(_case(tmp_path, adjoint, solid))
 
     with pytest.raises(Exception, match=message):
-        solidFEM.instantiate().initialize()
+        elasticSolid.instantiate().initialize()
 
 
 def test_neofoam_lists_the_adjoint_as_an_optional_model() -> None:

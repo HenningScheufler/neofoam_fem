@@ -204,7 +204,7 @@ def _run(case: Path, processes: int, pads: dict[str, Any]) -> np.ndarray:
     assert MPIRUN is not None
     command = [MPIRUN, "--oversubscribe", "--bind-to", "none", "-n", str(processes)]
     run = subprocess.run(
-        [*command, sys.executable, "-c", "from neofoam_fem.region import run; run()"],
+        [*command, sys.executable, "-c", "from neofoam_fem.solver.elasticSolid import run; run()"],
         cwd=case,
         capture_output=True,
         text=True,

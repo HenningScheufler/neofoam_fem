@@ -33,7 +33,7 @@ def test_mcp_lists_the_solid_case_with_its_schema() -> None:
 def test_mcp_writes_a_case_the_solver_reads(tmp_path: Path) -> None:
     from neofoam.mcp import tools  # noqa: PLC0415
 
-    from neofoam_fem.region import load_case  # noqa: PLC0415
+    from neofoam_fem.solver.elasticSolid.configs import load_case  # noqa: PLC0415
 
     solver = _solver()
     solid = {
@@ -63,7 +63,7 @@ def test_mcp_writes_a_case_the_solver_reads(tmp_path: Path) -> None:
 def test_mcp_writes_a_gmsh_case(tmp_path: Path) -> None:
     from neofoam.mcp import tools  # noqa: PLC0415
 
-    from neofoam_fem.region import load_case  # noqa: PLC0415
+    from neofoam_fem.solver.elasticSolid.configs import load_case  # noqa: PLC0415
 
     solver = _solver()
     solid = {
@@ -118,7 +118,7 @@ def test_mcp_solver_options_share_split_case_numerics(tmp_path: Path) -> None:
     from neofoam.mcp import tools  # noqa: PLC0415
 
     from neofoam_fem.linear_solvers import FemNumerics, GinkgoSettings  # noqa: PLC0415
-    from neofoam_fem.region import load_case  # noqa: PLC0415
+    from neofoam_fem.solver.elasticSolid.configs import load_case  # noqa: PLC0415
 
     example = Path(__file__).resolve().parents[1] / "examples/thermal_plate"
     case_dir = copytree(example, tmp_path / "plate")

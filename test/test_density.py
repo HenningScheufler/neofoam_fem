@@ -15,7 +15,7 @@ from pydantic import ValidationError
 pytest.importorskip("dolfinx")
 pytest.importorskip("neofoam.framework.coupling", reason="needs neofoam", exc_type=ImportError)
 
-from neofoam_fem.region import run as run_solver  # noqa: E402
+from neofoam_fem.solver.elasticSolid import run as run_solver  # noqa: E402
 
 pytestmark = pytest.mark.neofoam
 

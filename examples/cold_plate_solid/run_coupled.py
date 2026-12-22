@@ -225,9 +225,10 @@ timePrecision 6; runTimeModifiable false; adjustTimeStep no;
 def main() -> None:
     from neofoam.framework.execution_observer import ExecutionObserver, observe  # noqa: PLC0415
 
-    from neofoam_fem.region import coupled_ports, load_case  # noqa: PLC0415
+    from neofoam_fem.coupling.ports import coupled_ports  # noqa: PLC0415
     from neofoam_fem.solid.region import SolidRegion  # noqa: PLC0415
     from neofoam_fem.solver import run_multi_region  # noqa: PLC0415
+    from neofoam_fem.solver.elasticSolid.configs import load_case  # noqa: PLC0415
 
     # each time step's coupling iterations, the final one included (on the leader's thread)
     iterations: list[int] = []
