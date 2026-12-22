@@ -36,7 +36,7 @@ from dolfinx.fem.petsc import apply_lifting, assemble_matrix, assemble_vector, s
 from petsc4py import PETSc
 from scipy.spatial import cKDTree
 
-from neofoam_fem.io.base import Contact
+from neofoam_fem.solid.configs import Contact
 from neofoam_fem.solid.contact.penalty import ContactResult
 
 if TYPE_CHECKING:

@@ -8,9 +8,11 @@ import numpy as np
 import yaml
 from pydantic import AliasChoices, Field
 
-from neofoam_fem.io.base import Io, MechanicalBC, SolidCase, ThermalBC, TimeFactor
+from neofoam_fem.fields.bc import MechanicalBC, ThermalBC, TimeFactor
+from neofoam_fem.io.base import Io
 from neofoam_fem.io.field_io import FieldIO, UniformData
 from neofoam_fem.linear_solvers import FemNumerics
+from neofoam_fem.solid.configs import SolidCase
 
 PetscValue = str | int | float | bool
 

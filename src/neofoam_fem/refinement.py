@@ -141,7 +141,7 @@ class PeakStress:
 
     def _nearest_support(self, point: np.ndarray) -> tuple[Optional[str], Optional[float]]:
         """By the integration points of the patches that hold the solid."""
-        from neofoam_fem.io.base import Displacement, Fixed, FixedComponents  # noqa: PLC0415
+        from neofoam_fem.fields.bc import Displacement, Fixed, FixedComponents  # noqa: PLC0415
         from neofoam_fem.postprocess import _of_all, _surface_points  # noqa: PLC0415
 
         region = self._region
@@ -278,7 +278,7 @@ def refine_and_rerun(
 
 
 def _checked_mesh(solid_file: Path, mesh_region: str) -> Any:
-    from neofoam_fem.io.base import GmshFile  # noqa: PLC0415
+    from neofoam_fem.mesh.configs import GmshFile  # noqa: PLC0415
     from neofoam_fem.region import load_case  # noqa: PLC0415
 
     region = None if mesh_region == "region0" else mesh_region

@@ -18,7 +18,8 @@ import ufl
 from dolfinx import fem, la
 from mpi4py import MPI
 
-from neofoam_fem.io.base import Compliance, CoupledForce, Displacement, StressNorm, VolumeFraction
+from neofoam_fem.fields.bc import CoupledForce, Displacement
+from neofoam_fem.optimization.objectives import Compliance, StressNorm, VolumeFraction
 
 if TYPE_CHECKING:
     from neofoam_fem.solid.region import MechanicalProblem, SolidRegion

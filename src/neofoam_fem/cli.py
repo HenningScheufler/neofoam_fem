@@ -25,7 +25,7 @@ if TYPE_CHECKING:
 def _solve(args: argparse.Namespace) -> None:
     import yaml  # noqa: PLC0415
 
-    from neofoam_fem.io.base import SolidCase  # noqa: PLC0415
+    from neofoam_fem.solid.configs import SolidCase  # noqa: PLC0415
     from neofoam_fem.solid.region import ResultWriter, SolidRegion  # noqa: PLC0415
 
     path = Path(args.case)
@@ -108,7 +108,7 @@ def main(argv: list[str] | None = None) -> None:
     if args.command == "solve":
         _solve(args)
     elif args.command == "schema":
-        from neofoam_fem.io.base import SolidCase  # noqa: PLC0415
+        from neofoam_fem.solid.configs import SolidCase  # noqa: PLC0415
 
         print(json.dumps(SolidCase.model_json_schema(), indent=2))
     elif args.command == "step-to-msh":

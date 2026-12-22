@@ -9,20 +9,17 @@ pytest.importorskip("dolfinx")
 
 from dolfinx import fem  # noqa: E402
 
-from neofoam_fem.io.base import (  # noqa: E402
-    Box,
+from neofoam_fem.fields.bc import (  # noqa: E402
     Convection,
     CoupledConduction,
     CoupledForce,
     Fixed,
     FixedTemperature,
-    MechanicalSettings,
     Pressure,
-    Rectangle,
-    SolidCase,
-    ThermalSettings,
 )
+from neofoam_fem.mesh.configs import Box, Rectangle  # noqa: E402
 from neofoam_fem.mesh.mapping import NearestNeighbour, Projection  # noqa: E402
+from neofoam_fem.solid.configs import MechanicalSettings, SolidCase, ThermalSettings  # noqa: E402
 from neofoam_fem.solid.region import SolidRegion  # noqa: E402
 
 

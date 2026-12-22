@@ -2,10 +2,10 @@
 (the counterpart of ``neofoam_mdao.discipline.neofoam_case`` for the dolfinx solid).
 
 The decorated function maps an input model (:class:`neofoam_fem.io.base.Io`, with limits
-and units) to a :class:`~neofoam_fem.io.base.SolidCase`; an optional reader, registered with
+and units) to a :class:`~neofoam_fem.solid.configs.SolidCase`; an optional reader, registered with
 ``@<case>.qoi`` as ``read(region, inputs)``, turns the solved region into the output model
 (default: the fields of ``outputs`` taken from the region's
-:class:`~neofoam_fem.io.base.SolidResult`). ``@<case>.setup`` registers ``prepare(region,
+:class:`~neofoam_fem.solid.configs.SolidResult`). ``@<case>.setup`` registers ``prepare(region,
 inputs)``, run before the solve (e.g. mapped CFD data on a coupled patch)::
 
     class Plate(Io):
@@ -48,7 +48,7 @@ from typing import TYPE_CHECKING, Any, Optional, Union
 
 from pydantic import BaseModel, ValidationError
 
-from neofoam_fem.io.base import SolidCase, SolidResult
+from neofoam_fem.solid.configs import SolidCase, SolidResult
 
 if TYPE_CHECKING:
     from gemseo.core.discipline import Discipline

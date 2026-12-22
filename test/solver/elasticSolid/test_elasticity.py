@@ -9,17 +9,13 @@ import pytest
 
 pytest.importorskip("dolfinx")
 
-from neofoam_fem.io.base import (  # noqa: E402
-    Box,
-    Fixed,
-    FixedComponents,
-    FixedTemperature,
+from neofoam_fem.fields.bc import Fixed, FixedComponents, FixedTemperature, Traction  # noqa: E402
+from neofoam_fem.mesh.configs import Box, Rectangle  # noqa: E402
+from neofoam_fem.solid.configs import (  # noqa: E402
     Material,
     MechanicalSettings,
-    Rectangle,
     SolidCase,
     ThermalSettings,
-    Traction,
 )
 from neofoam_fem.solid.region import SolidRegion  # noqa: E402
 

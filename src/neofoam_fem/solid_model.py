@@ -11,8 +11,8 @@ from typing import TYPE_CHECKING, Any, Optional
 
 import numpy as np
 
-from neofoam_fem.io.base import SolidCase
 from neofoam_fem.io.field_io import FieldIO, Results
+from neofoam_fem.solid.configs import SolidCase
 
 if TYPE_CHECKING:
     from neofoam_fem.solid.region import ResultWriter, SolidRegion

@@ -28,7 +28,7 @@ port's rows are the patch dofs, padded to 3D: they are its face centres (the the
 Case files of a region ``<r>`` (``<r>`` empty for a single-region case)::
 
     system/controlDict.yaml        the case's time control (multiRun: also participants)
-    constant/<r>/solid.yaml        a :class:`neofoam_fem.io.base.SolidCase`
+    constant/<r>/solid.yaml        a :class:`neofoam_fem.solid.configs.SolidCase`
     system/<r>/adjoint.yaml        optional: objectives, gradients (:mod:`neofoam_fem.adjoint`)
     system/<r>/refinement.yaml     optional: a finer mesh where the stress peaks, and a rerun
                                    (:mod:`neofoam_fem.refinement`)
@@ -74,12 +74,13 @@ from neofoam_fem import (
 )
 from neofoam_fem.algorithms.time_steps import TimePhase, next_step
 from neofoam_fem.coupling.thermoelastic import temperature_cell_centres
-from neofoam_fem.io.base import CoupledConduction, CoupledForce, SolidCase
+from neofoam_fem.fields.bc import CoupledConduction, CoupledForce
 from neofoam_fem.io.case_config import NumericsConfig, load_split_case, read_yaml
 from neofoam_fem.io.field_io import FieldIO
 from neofoam_fem.models import solidFEMModel
 from neofoam_fem.refinement import RefinementConfig, refine_and_rerun  # registers the model
 from neofoam_fem.refinement import detect as refines
+from neofoam_fem.solid.configs import SolidCase
 from neofoam_fem.solid_model import SolidModel
 
 __all__ = [

@@ -5,21 +5,10 @@ import math
 import pytest
 from pydantic import ValidationError
 
-from neofoam_fem.io.base import (
-    Box,
-    CoupledConduction,
-    CoupledForce,
-    Interval,
-    Io,
-    Material,
-    MechanicalSettings,
-    SolidCase,
-    ThermalSettings,
-    Var,
-    design_space,
-    limits,
-    unit,
-)
+from neofoam_fem.fields.bc import CoupledConduction, CoupledForce
+from neofoam_fem.io.base import Io, Var, design_space, limits, unit
+from neofoam_fem.mesh.configs import Box, Interval
+from neofoam_fem.solid.configs import Material, MechanicalSettings, SolidCase, ThermalSettings
 
 
 class Plate(Io):

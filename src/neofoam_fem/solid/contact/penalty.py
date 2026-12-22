@@ -29,7 +29,7 @@ from dolfinx.fem.petsc import apply_lifting, assemble_matrix, assemble_vector, s
 from petsc4py import PETSc
 from scipy.spatial import cKDTree
 
-from neofoam_fem.io.base import Contact
+from neofoam_fem.solid.configs import Contact
 
 if TYPE_CHECKING:
     from neofoam_fem.solid.region import MechanicalProblem

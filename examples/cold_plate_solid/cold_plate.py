@@ -17,20 +17,11 @@ from typing import Optional
 import numpy as np
 from geometry import PlateGeometry, make_plate
 
-from neofoam_fem.io.base import (
-    ALUMINIUM,
-    CoupledConduction,
-    FixedComponents,
-    GmshFile,
-    HeatFlux,
-    Io,
-    MechanicalSettings,
-    Pressure,
-    SolidCase,
-    ThermalSettings,
-    Var,
-)
+from neofoam_fem.fields.bc import CoupledConduction, FixedComponents, HeatFlux, Pressure
+from neofoam_fem.io.base import Io, Var
+from neofoam_fem.mesh.configs import GmshFile
 from neofoam_fem.optimization.discipline import solid_case
+from neofoam_fem.solid.configs import ALUMINIUM, MechanicalSettings, SolidCase, ThermalSettings
 
 HERE = Path(__file__).resolve().parent
 GEOMETRY = PlateGeometry()

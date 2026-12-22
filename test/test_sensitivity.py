@@ -11,22 +11,23 @@ import pytest
 
 pytest.importorskip("dolfinx")
 
-from neofoam_fem.io.base import (  # noqa: E402
-    Box,
+from neofoam_fem.fields.bc import (  # noqa: E402
     Fixed,
     FixedComponents,
     FixedTemperature,
-    Material,
-    MechanicalSettings,
     Pressure,
-    Rectangle,
-    SolidCase,
-    StressNorm,
-    ThermalSettings,
     Traction,
 )
+from neofoam_fem.mesh.configs import Box, Rectangle  # noqa: E402
 from neofoam_fem.mesh.solid_mesh import create_mesh  # noqa: E402
+from neofoam_fem.optimization.objectives import StressNorm  # noqa: E402
 from neofoam_fem.optimization.sensitivity import objective_gradient  # noqa: E402
+from neofoam_fem.solid.configs import (  # noqa: E402
+    Material,
+    MechanicalSettings,
+    SolidCase,
+    ThermalSettings,
+)
 from neofoam_fem.solid.region import SolidRegion  # noqa: E402
 
 NORM = StressNorm(patch="ymax", power=20.0)

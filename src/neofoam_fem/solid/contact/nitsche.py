@@ -32,7 +32,7 @@ from dolfinx.graph import adjacencylist
 from mpi4py import MPI
 from petsc4py import PETSc
 
-from neofoam_fem.io.base import Contact
+from neofoam_fem.solid.configs import Contact
 from neofoam_fem.solid.contact.penalty import REBUILD_FRACTION, ContactResult
 
 if TYPE_CHECKING:

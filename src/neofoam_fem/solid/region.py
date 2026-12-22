@@ -40,7 +40,7 @@ from dolfinx.fem.petsc import LinearProblem, apply_lifting, assemble_vector, ass
 from mpi4py import MPI
 
 from neofoam_fem.algorithms.time_steps import TimePhase, next_step
-from neofoam_fem.io.base import (
+from neofoam_fem.fields.bc import (
     Convection,
     CoupledConduction,
     CoupledForce,
@@ -48,17 +48,15 @@ from neofoam_fem.io.base import (
     Fixed,
     FixedComponents,
     FixedTemperature,
-    GmshFile,
     HeatFlux,
-    Material,
     Pressure,
-    SolidCase,
-    SolidResult,
     Traction,
 )
 from neofoam_fem.linear_solvers import FemNumerics, LinearSolverSettings, PetscOptions
+from neofoam_fem.mesh.configs import GmshFile
 from neofoam_fem.mesh.mapping import SurfaceMesh
 from neofoam_fem.mesh.solid_mesh import SolidMesh, create_mesh
+from neofoam_fem.solid.configs import Material, SolidCase, SolidResult
 from neofoam_fem.solid.density import CellDensity
 
 __all__ = [

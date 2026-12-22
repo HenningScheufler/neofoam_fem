@@ -12,7 +12,7 @@ from neofoam.framework.model import ModelSpec
 from neofoam.io import YAML, BaseConfig, IOStrategy, region_file
 from pydantic import Field
 
-from neofoam_fem.io.base import Convection, CoupledConduction, FixedTemperature, HeatFlux
+from neofoam_fem.fields.bc import Convection, CoupledConduction, FixedTemperature, HeatFlux
 from neofoam_fem.io.case_config import read_yaml
 from neofoam_fem.solid_model import SolidModel
 from neofoam_fem.solver.elasticSolid.models import elasticSolidModel

@@ -22,20 +22,19 @@ pytest.importorskip("neofoam.postprocess", exc_type=ImportError)
 
 from neofoam.postprocess import Max, Mean, Pipeline, SurfIntegrate, VolIntegrate  # noqa: E402
 
-from neofoam_fem.io.base import (  # noqa: E402
-    Box,
-    Fixed,
-    Material,
-    MechanicalSettings,
-    SolidCase,
-    ThermalSettings,
-    Traction,
-)
+from neofoam_fem.fields.bc import Fixed, Traction  # noqa: E402
+from neofoam_fem.mesh.configs import Box  # noqa: E402
 from neofoam_fem.postprocess import (  # noqa: E402
     SolidContact,
     SolidField,
     SolidPatch,
     SolidReaction,
+)
+from neofoam_fem.solid.configs import (  # noqa: E402
+    Material,
+    MechanicalSettings,
+    SolidCase,
+    ThermalSettings,
 )
 from neofoam_fem.solid.region import SolidRegion  # noqa: E402
 

@@ -9,17 +9,11 @@ import pytest
 pytest.importorskip("dolfinx")
 pytest.importorskip("gemseo")
 
-from neofoam_fem.io.base import (  # noqa: E402
-    Convection,
-    HeatFlux,
-    Io,
-    Material,
-    Rectangle,
-    SolidCase,
-    ThermalSettings,
-    Var,
-)
+from neofoam_fem.fields.bc import Convection, HeatFlux  # noqa: E402
+from neofoam_fem.io.base import Io, Var  # noqa: E402
+from neofoam_fem.mesh.configs import Rectangle  # noqa: E402
 from neofoam_fem.optimization.discipline import CaseFailedError, solid_case  # noqa: E402
+from neofoam_fem.solid.configs import Material, SolidCase, ThermalSettings  # noqa: E402
 
 K, L = 50.0, 0.05
 
@@ -102,7 +96,9 @@ def _rss_mb() -> float:
 
 def test_in_process_evaluations_do_not_leak_memory() -> None:
     """Five in-process 3D thermoelastic solves (P2, LU): resident memory stays flat."""
-    from neofoam_fem.io.base import Box, Fixed, MechanicalSettings, Traction  # noqa: PLC0415
+    from neofoam_fem.fields.bc import Fixed, Traction  # noqa: PLC0415
+    from neofoam_fem.mesh.configs import Box  # noqa: PLC0415
+    from neofoam_fem.solid.configs import MechanicalSettings  # noqa: PLC0415
 
     class Load(Io):
         t: float = Var(1e4, 0.0, 1e6, "Pa", "traction")
