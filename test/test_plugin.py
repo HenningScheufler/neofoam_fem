@@ -25,7 +25,9 @@ def test_entry_points_are_installed() -> None:
     }
 
 
+@pytest.mark.neofoam
 def test_solvers_entry_points_are_run_argv_callables() -> None:
+    pytest.importorskip("neofoam.framework.coupling", exc_type=ImportError)
     for ep in metadata.entry_points(group="neofoam.solvers"):
         if ep.value.startswith("neofoam_fem"):
             assert callable(ep.load())
