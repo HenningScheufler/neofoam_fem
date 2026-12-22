@@ -94,11 +94,11 @@ class PeakStress:
     def __init__(self, region: Any, patch: str) -> None:
         from dolfinx import fem  # noqa: PLC0415
 
-        from neofoam_fem.postprocess import _surface_points  # noqa: PLC0415
+        from neofoam_fem.postprocess.sources.geometry import surface_points  # noqa: PLC0415
 
         if region.mechanical is None:
             raise ValueError("refinement needs the mechanical problem")
-        points, self._entities, geometry = _surface_points(region, patch)
+        points, self._entities, geometry = surface_points(region, patch)
         self._region = region
         self._patch = patch
         self._points = geometry.positions()
@@ -107,23 +107,23 @@ class PeakStress:
         self._times = np.zeros(len(self._points))
 
     def update(self, time: float) -> None:
-        from neofoam_fem.postprocess import _von_mises  # noqa: PLC0415
+        from neofoam_fem.postprocess.sources.geometry import von_mises  # noqa: PLC0415
 
         stress = self._stress.eval(self._region.mesh.mesh, self._entities).reshape(-1, 3, 3)
-        now = _von_mises(np.linalg.eigvalsh(stress))
+        now = von_mises(np.linalg.eigvalsh(stress))
         higher = now > self._highest
         self._highest[higher] = now[higher]
         self._times[higher] = time
 
     def gather(self) -> Peak:
         """The same on every process."""
-        from neofoam_fem.postprocess import _of_all  # noqa: PLC0415
+        from neofoam_fem.postprocess.sources.geometry import of_all  # noqa: PLC0415
 
         region = self._region
         per_facet = len(self._points) // max(len(self._entities), 1)
         sizes = np.repeat(_mean_edges(region.mesh.mesh, self._entities[:, 0]), per_facet)
         parts = (self._points, self._highest, sizes, self._times)
-        points, highest, sizes, times = (_of_all(region, part) for part in parts)
+        points, highest, sizes, times = (of_all(region, part) for part in parts)
         at = int(np.argmax(highest))
         support, distance = self._nearest_support(points[at])
         topology = region.mesh.mesh.topology
@@ -142,13 +142,13 @@ class PeakStress:
     def _nearest_support(self, point: np.ndarray) -> tuple[Optional[str], Optional[float]]:
         """By the integration points of the patches that hold the solid."""
         from neofoam_fem.fields.bc import Displacement, Fixed, FixedComponents  # noqa: PLC0415
-        from neofoam_fem.postprocess import _of_all, _surface_points  # noqa: PLC0415
+        from neofoam_fem.postprocess.sources.geometry import of_all, surface_points  # noqa: PLC0415
 
         region = self._region
         distances = {}
         for name, bc in region.mechanical.settings.patches.items():
             if name != self._patch and isinstance(bc, Fixed | FixedComponents | Displacement):
-                held = _of_all(region, _surface_points(region, name)[2].positions())
+                held = of_all(region, surface_points(region, name)[2].positions())
                 distances[name] = float(np.linalg.norm(held - point, axis=1).min())
         if not distances:
             return None, None

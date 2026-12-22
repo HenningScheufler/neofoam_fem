@@ -120,7 +120,7 @@ def test_mcp_solver_options_share_split_case_numerics(tmp_path: Path) -> None:
     from neofoam_fem.linear_solvers import FemNumerics, GinkgoSettings  # noqa: PLC0415
     from neofoam_fem.solver.elasticSolid.configs import load_case  # noqa: PLC0415
 
-    example = Path(__file__).resolve().parents[1] / "examples/thermal_plate"
+    example = Path(__file__).resolve().parents[2] / "examples/thermal_plate"
     case_dir = copytree(example, tmp_path / "plate")
     solver = _solver()
 

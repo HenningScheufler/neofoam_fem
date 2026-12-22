@@ -13,7 +13,7 @@ def test_mean_temperature_adjoint(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     pytest.importorskip("neofoam.framework.model", exc_type=ImportError)
     from neofoam_fem.solver.elasticSolid import elasticSolid  # noqa: PLC0415
 
-    example = Path(__file__).resolve().parents[3] / "examples/thermal_plate"
+    example = Path(__file__).resolve().parents[4] / "examples/thermal_plate"
     case = shutil.copytree(example, tmp_path / "plate")
     (case / "0/T.yaml").write_text(
         "internalField: 293.15\nboundaryField:\n"
