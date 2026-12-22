@@ -37,7 +37,7 @@ class Gamg(BaseModel, extra="forbid"):
 class PetscSettings(IterationControls):
     backend: Literal["petsc"] = "petsc"
     solver: Literal["cg", "gmres", "bcgs", "lu"] | None = None
-    preconditioner: Literal["jacobi", "none", "gamg"] | Gamg | None = None
+    preconditioner: Literal["jacobi", "none", "gamg", "ilu", "icc"] | Gamg | None = None
 
     @model_validator(mode="after")
     def check_lu(self) -> "PetscSettings":
@@ -62,11 +62,12 @@ class PetscSettings(IterationControls):
         else:
             pc = preconditioner or "gamg"
             overrides = {}
+        solver = self.solver or ("gmres" if pc == "ilu" else "cg")
         return {
             **(fallback if pc == "gamg" and fallback["pc_type"] == pc else {}),
-            "ksp_type": self.solver or "cg",
+            "ksp_type": solver,
             "ksp_norm_type": "unpreconditioned",
-            "ksp_pc_side": "right" if self.solver in ("gmres", "bcgs") else "left",
+            "ksp_pc_side": "right" if solver in ("gmres", "bcgs") else "left",
             "pc_type": pc,
             **overrides,
             "ksp_rtol": self.rtol,

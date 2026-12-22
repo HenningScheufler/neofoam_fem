@@ -263,9 +263,11 @@ The `fem` block can share the file with the split-case `thermal` and
 `mechanical` discretization blocks.
 
 * PETSc accepts `lu` (MUMPS, omit the preconditioner), `cg`, `gmres` and
-  `bcgs` (BiCGSTAB). Iterative choices accept `none`, `jacobi` and `gamg`.
+  `bcgs` (BiCGSTAB). Iterative choices accept `none`, `jacobi`, `gamg`,
+  `ilu` and `icc`. PETSc’s native factorization preconditioners `ilu` and
+  `icc` are for serial solves.
   Specifying only an iterative method selects GAMG. Specifying only a
-  preconditioner selects CG. Previously ignored PETSc preconditioner settings
+  preconditioner selects CG, or GMRES for ILU. Previously ignored PETSc preconditioner settings
   now activate an iterative solve. Executor and device settings belong to
   Ginkgo only. Contact solvers keep their own PETSc settings. The structured
   `{type: GAMG}` preconditioner accepts `coarse_eq_limit`, `threshold`, and

@@ -25,6 +25,8 @@ from neofoam_fem.solid import SolidRegion  # noqa: E402
         "threshold: 0.05, agg_nsmooths: 1}",
         "backend: petsc, solver: gmres, preconditioner: jacobi",
         "backend: petsc, solver: bcgs, preconditioner: none",
+        "backend: petsc, preconditioner: ilu",
+        "backend: petsc, preconditioner: icc",
     ],
 )
 def test_matches_default_lu(tmp_path, options):
