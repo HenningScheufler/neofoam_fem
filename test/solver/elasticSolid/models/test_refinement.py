@@ -66,7 +66,12 @@ def plate(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 
 def _run(
-    plate: Path, case: Path, processes: int = 1, patches: Any = None, **options: Any
+    plate: Path,
+    case: Path,
+    processes: int = 1,
+    patches: Any = None,
+    split: bool = False,
+    **options: Any,
 ) -> subprocess.CompletedProcess[str]:
     shutil.copytree(plate, case)
     files = {
@@ -100,6 +105,11 @@ def _run(
             **options,
         },
     }
+    if split:  # the conditions and the numerics in files of their own
+        mechanical = files["constant/solid.yaml"].pop("mechanical")
+        files["constant/solid.yaml"]["mechanical"] = {}
+        files["0/D.yaml"] = {"boundaryField": mechanical["patches"]}
+        files["system/numerics.yaml"] = {"mechanical": {"degree": mechanical["degree"]}}
     for name, content in files.items():
         (case / name).parent.mkdir(exist_ok=True)
         (case / name).write_text(yaml.safe_dump(content))
@@ -211,6 +221,18 @@ def test_four_processes_refine_as_one_does(
     for row, expected in zip(report["passes"], refined[1]["passes"]):
         assert row["cells"] == expected["cells"]
         assert row["peak"] == pytest.approx(expected["peak"], rel=1e-6)
+
+
+def test_split_case_files_reach_every_pass(
+    plate: Path, refined: tuple[Path, dict[str, Any]], tmp_path: Path
+) -> None:
+    case = tmp_path / "case"
+
+    report = _report(_run(plate, case, split=True, max_passes=2), case)
+
+    assert len(report["passes"]) == 2
+    for row, expected in zip(report["passes"], refined[1]["passes"]):
+        assert row["peak"] == pytest.approx(expected["peak"], rel=1e-9)
 
 
 def test_another_geometry_is_refused(plate: Path, tmp_path: Path) -> None:

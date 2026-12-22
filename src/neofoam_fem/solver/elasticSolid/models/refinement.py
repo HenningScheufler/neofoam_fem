@@ -335,8 +335,9 @@ def _mark(marks: _Marks, config: RefinementConfig, peak: Peak) -> None:
 
 
 def _copy_case(source: Path, target: Path) -> None:
-    for name in ("constant", "system"):
-        shutil.copytree(source / name, target / name)
+    for name in ("0", "constant", "system"):
+        if (source / name).is_dir():
+            shutil.copytree(source / name, target / name)
 
 
 def _prepare(
