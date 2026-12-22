@@ -1,4 +1,4 @@
-"""One-way cell-temperature transfer from thermalSolid to elasticSolid."""
+"""One-way cell-temperature transfer from a heat-conduction region to a mechanical one."""
 
 from typing import TYPE_CHECKING, cast
 
